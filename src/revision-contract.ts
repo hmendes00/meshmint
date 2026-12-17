@@ -1,0 +1,179 @@
+import type {V3} from './types.js';
+type Matrix=readonly number[];
+type JsonNode={name?:string;children?:number[];matrix?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;mesh?:number;extras?:{meshmint?:{kind?:string;tag?:string;handedness?:V3;shape?:string;size?:V3}}};
+type JsonGLB={scene?:number;scenes?:{nodes?:number[]}[];nodes?:JsonNode[];meshes?:{primitives:{mode?:number;indices?:number;attributes:{POSITION:number}}[]}[];accessors?:GlbAccessor[];buffers?:{uri?:string;byteLength:number}[];bufferViews?:{buffer:number;byteOffset?:number;byteLength:number;byteStride?:number}[];textures?:unknown[];animations?:{name?:string;samplers:{input:number;output:number;interpolation?:string}[];channels?:{sampler:number;target:{node?:number;path:string}}[];extras?:{meshmint?:{loop?:boolean}}}[]};
+type GlbAccessor={count:number;min?:number[];max?:number[];bufferView?:number;byteOffset?:number;componentType?:number;type?:string;sparse?:unknown};
+type Marker={id:string;kind:'socket'|'collider';tag?:string;handedness?:V3;shape?:string;size?:V3;world:Matrix};
+type Clip={name:string;from:number;to:number;loop:boolean|null};
+export type RevisionBudget=Partial<Record<'bytes'|'triangles'|'draws'|'textures',number>>;
+export type RevisionOptions={budget?:RevisionBudget;meters?:number;basis?:number;seconds?:number;exactMotion?:boolean;require?:{markers?:number;clips?:number}};
+export type RevisionContract={metrics:Required<RevisionBudget>;markers:Marker[];clips:Clip[]};
+const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+const mul=(a:Matrix,b:Matrix)=>identity.map((_,i)=>{const r=i%4,c=i-r;return a[r]*b[c]+a[r+4]*b[c+1]+a[r+8]*b[c+2]+a[r+12]*b[c+3]});
+const maxDelta=(a:readonly number[],b:readonly number[])=>Math.max(...a.map((x,i)=>Math.abs(x-b[i])));
+const frame=(n:JsonNode):Matrix=>{
+ if(n.matrix)return n.matrix;
+ const [x,y,z,w]=n.rotation??[0,0,0,1], [a,b,c]=n.scale??[1,1,1], [tx,ty,tz]=n.translation??[0,0,0];
+ return [(1-2*y*y-2*z*z)*a,2*(x*y+w*z)*a,2*(x*z-w*y)*a,0,
+  2*(x*y-w*z)*b,(1-2*x*x-2*z*z)*b,2*(y*z+w*x)*b,0,
+  2*(x*z+w*y)*c,2*(y*z-w*x)*c,(1-2*x*x-2*y*y)*c,0,tx,ty,tz,1];
+};
+function readGlb(glb:Uint8Array):JsonGLB{
+ const v=new DataView(glb.buffer,glb.byteOffset,glb.byteLength);
+ if(glb.byteLength<20||v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==glb.byteLength||v.getUint32(16,true)!==0x4e4f534a)throw Error('Expected a GLB 2.0 with a JSON chunk.');
+ const size=v.getUint32(12,true);
+ if(size%4||size+20>glb.byteLength||size>32*1024*1024)throw Error('Invalid or oversized GLB JSON chunk.');
+ return JSON.parse(new TextDecoder().decode(glb.subarray(20,20+size)));
+}
+/** Reads the export contract, not mesh quality or full glTF validity. */
+export function snapshotRevision(glb:Uint8Array):RevisionContract{
+ const g=readGlb(glb), markers:Marker[]=[],clips:Clip[]=[];
+ const scene=g.scenes?.[g.scene??0];
+ if(!scene)throw Error('Missing the active scene.');
+ const visited=new Set<number>(), names=new Set<string>(),
+  open=(scene.nodes??[]).map(i=>[i,identity] as [number,Matrix]);
+ let draws=0,triangles=0;
+ while(open.length){
+  const [i,parent]=open.pop()!, n=g.nodes?.[i];
+  if(!n||visited.has(i))throw Error('Invalid node or repeated hierarchy entry in active scene.');
+  visited.add(i);
+  const world=mul(parent,frame(n)), hint=n.extras?.meshmint;
+  if(world.some(x=>!Number.isFinite(x)))throw Error('Non-finite world transform.');
+  if(hint?.kind==='socket'||hint?.kind==='collider'){
+   if(!n.name||names.has(n.name))throw Error('Missing or ambiguous socket/collider ID: '+n.name);
+   names.add(n.name);
+   if(hint.kind==='collider'&&(hint.shape!=='box'||hint.size?.length!==3||hint.size.some(v=>!Number.isFinite(v)||v<=0)))throw Error('Bad box collider: '+n.name);
+   if(hint.kind==='socket'&&!hint.tag)throw Error('Missing socket tag: '+n.name);
+   markers.push({id:n.name,kind:hint.kind,tag:hint.tag,handedness:hint.handedness,shape:hint.shape,size:hint.size,world});
+  }
+  for(const child of n.children??[])open.push([child,world]);
+  if(n.mesh===undefined)continue;
+  const mesh=g.meshes?.[n.mesh];
+  if(!mesh)throw Error('Invalid mesh reference.');
+  for(const p of mesh.primitives){
+   const count=g.accessors?.[p.indices??p.attributes.POSITION]?.count;
+   if(!Number.isSafeInteger(count)||count!<0)throw Error('Invalid primitive count.');
+   const mode=p.mode??4;
+   if(mode===4&&count!%3!==0)throw Error('Incomplete triangle.');
+   draws++; triangles+=mode===4?count!/3:mode===5||mode===6?Math.max(0,count!-2):0;
+  }
+ }
+ names.clear();
+ for(const c of g.animations??[]){
+  if(!c.name||names.has(c.name))throw Error('Missing or ambiguous animation name: '+c.name);
+  names.add(c.name);
+  let from=Infinity,to=-Infinity;
+  for(const s of c.samplers){
+   const times=g.accessors?.[s.input], a=times?.min?.[0],b=times?.max?.[0];
+   if(a===undefined||b===undefined||!Number.isFinite(a)||!Number.isFinite(b)||a>b)throw Error('Missing or invalid animation timeline bounds: '+c.name);
+   from=Math.min(from,a);to=Math.max(to,b);
+  }
+  if(!Number.isFinite(from)||!Number.isFinite(to))throw Error('Animation has no timeline: '+c.name);
+  clips.push({name:c.name,from,to,loop:c.extras?.meshmint?.loop??null});
+ }
+ markers.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);clips.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+ return {metrics:{bytes:glb.byteLength,draws,triangles,textures:g.textures?.length??0},markers,clips};
+}
+/** Exact comparison of self-contained MeshMint motion channels, not animation equivalence under resampling. */
+function motionTracks(glb:Uint8Array){
+ const g=readGlb(glb), v=new DataView(glb.buffer,glb.byteOffset,glb.byteLength);
+ const tracks=new Map<string,number[]>(), paths=new Map<number,string[]>(), active=new Set<string>();
+ const visit=(n:number,parent:string[])=>{
+  const node=g.nodes?.[n];if(!node||paths.has(n))throw Error('Invalid active node hierarchy.');
+  const path=[...parent,node.name??''];paths.set(n,path);
+  for(const child of node.children??[])visit(child,path);
+ };
+ for(const n of g.scenes?.[g.scene??0]?.nodes??[])visit(n,[]);
+ const bin=20+v.getUint32(12,true);
+ if(!g.animations?.length)return tracks;
+ if(bin+8>glb.length||v.getUint32(bin+4,true)!==0x004e4942||g.buffers?.length!==1||g.buffers[0].uri!==undefined)
+  throw Error('Exact motion requires a self-contained GLB with one embedded BIN.');
+ const len=v.getUint32(bin,true), start=bin+8;
+ if(start+len>glb.length||g.buffers[0].byteLength>len)throw Error('Invalid GLB BIN range.');
+ function read(index:number,type:string){
+  const a=g.accessors?.[index], view=g.bufferViews?.[a?.bufferView??-1];
+  const lanes=({SCALAR:1,VEC3:3,VEC4:4} as Record<string,number>)[type], size=lanes*4;
+  const startInView=a?.byteOffset??0, base=view?.byteOffset??0, stride=view?.byteStride??size;
+  if(!a||!view||view.buffer!==0||a.sparse||a.componentType!==5126||a.type!==type||
+    ![a.count,base,startInView,stride,view.byteLength].every(Number.isSafeInteger)||
+    a.count<1||base<0||startInView<0||stride<size||stride%4||
+    base+view.byteLength>g.buffers![0].byteLength||startInView+(a.count-1)*stride+size>view.byteLength)
+   throw Error('Unsupported or invalid '+type+' motion accessor '+index+'.');
+  const data:number[]=[];
+  for(let i=0;i<a.count;i++)for(let n=0;n<lanes;n++){
+   const value=v.getFloat32(start+base+startInView+i*stride+n*4,true);
+   if(!Number.isFinite(value))throw Error('Non-finite motion value.');
+   data.push(value);
+  }
+  return {data,count:a.count};
+ }
+ const pathCounts=new Map<string,number>();
+ for(const path of paths.values()){const key=JSON.stringify(path);pathCounts.set(key,(pathCounts.get(key)??0)+1);}
+ for(const anim of g.animations){
+  if(!anim.channels?.length)throw Error('Exact motion requires exported channels for '+anim.name+'.');
+  for(const c of anim.channels){
+   const path=paths.get(c.target.node??-1),sampler=anim.samplers[c.sampler];
+   const prop=c.target.path, type=prop==='rotation'?'VEC4':prop==='translation'||prop==='scale'?'VEC3':undefined;
+   if(!path||path.includes('')||pathCounts.get(JSON.stringify(path))!==1||!sampler||!type)
+    throw Error('Exact motion requires uniquely named active TRS animation targets; unsupported target in '+anim.name+'.');
+   const interpolation=sampler.interpolation??'LINEAR';
+   const k=JSON.stringify([anim.name,path.join('/'),prop]);
+   if(active.has(k)||!['LINEAR','STEP','CUBICSPLINE'].includes(interpolation))throw Error('Ambiguous or unsupported motion channel '+k+'.');
+   active.add(k);
+   const t=read(sampler.input,'SCALAR'),out=read(sampler.output,type);
+   if(t.count*(interpolation==='CUBICSPLINE'?3:1)!==out.count||t.data.some((v,i)=>i>0&&v<=t.data[i-1]))throw Error('Invalid key timing or output count '+k+'.');
+   tracks.set(k,[['LINEAR','STEP','CUBICSPLINE'].indexOf(interpolation),t.count,...t.data,...out.data]);
+  }
+ }
+ return tracks;
+}
+/** Keeps a shipped GLB's marker locations and animation API stable across art-only edits. */
+export function checkRevision(before:Uint8Array,next:Uint8Array, options:RevisionOptions={}){
+ const a=snapshotRevision(before),b=snapshotRevision(next);
+ const meters=options.meters??.001,basis=options.basis??.0001,seconds=options.seconds??.001;
+ if([meters,basis,seconds].some(v=>!Number.isFinite(v)||v<0))throw Error('Revision tolerances must be finite and nonnegative.');
+ const issues:{code:string;id:string;detail:string}[]=[];
+ const add=(code:string,id:string,detail:string)=>{issues.push({code,id,detail})};
+ const budget=options.budget??{}, keys=['bytes','draws','triangles','textures'] as const;
+ for(const k of Object.keys(budget))if(!(keys as readonly string[]).includes(k))throw Error('Unknown revision budget: '+k);
+ for(const k of keys){
+  const limit=budget[k];
+  if(limit===undefined)continue;
+  if(!Number.isSafeInteger(limit)||limit<0)throw Error('Invalid revision budget: '+k);
+  if(b.metrics[k]>limit)add('OVER_BUDGET',k,`${b.metrics[k]} exceeds ${limit}`);
+ }
+ for(const k of ['markers','clips'] as const){
+  const min=options.require?.[k]??0;
+  if(!Number.isSafeInteger(min)||min<0)throw Error('Invalid required count: '+k);
+  if(Math.min(a[k].length,b[k].length)<min)add('MISSING_COVERAGE',k,'Expected at least '+min+' in each asset.');
+ }
+ const markers=new Map(b.markers.map(m=>[m.id,m]));
+ for(const m of a.markers){
+  const n=markers.get(m.id);
+  if(!n){add('MARKER_REMOVED',m.id,m.kind);continue} markers.delete(m.id);
+  if(m.kind!==n.kind||m.tag!==n.tag||((m.handedness??[]).join(",")!==(n.handedness??[]).join(","))||m.shape!==n.shape)add('MARKER_TYPE',m.id,'Socket or collider metadata changed.');
+  if(m.size&&n.size&&maxDelta(m.size,n.size)>meters)add('COLLIDER_SIZE',m.id,'Authored box size changed.');
+  const dist=Math.hypot(m.world[12]-n.world[12],m.world[13]-n.world[13],m.world[14]-n.world[14]);
+  if(dist>meters)add('MARKER_POSITION',m.id,`World position moved ${(dist*1000).toFixed(2)} mm.`);
+  if(maxDelta(m.world.slice(0,12),n.world.slice(0,12))>basis)add('MARKER_BASIS',m.id,'World orientation or scale changed.');
+ }
+ for(const m of markers.values())add('MARKER_ADDED',m.id,m.kind);
+ const clips=new Map(b.clips.map(c=>[c.name,c]));
+ for(const c of a.clips){
+  const n=clips.get(c.name);
+  if(!n){add('CLIP_REMOVED',c.name,'Animation name disappeared.');continue} clips.delete(c.name);
+  if(Math.abs(c.from-n.from)>seconds||Math.abs(c.to-n.to)>seconds||c.loop!==n.loop)add('CLIP_CONTRACT',c.name,'Timeline bounds or loop mode changed.');
+ }
+ for(const c of clips.values())add('CLIP_ADDED',c.name,'Animation name added.');
+ if(options.exactMotion===true){
+  const old=motionTracks(before),nextTracks=motionTracks(next);
+  for(const [k,values] of old){
+   const nextValues=nextTracks.get(k);
+   if(!nextValues)add('TRACK_REMOVED',k,'Animation channel is absent.');
+   else if(values.length!==nextValues.length||values.some((v,i)=>v!==nextValues[i]))add('TRACK_CHANGED',k,'Key times, values or interpolation changed.');
+   nextTracks.delete(k);
+  }
+  for(const k of nextTracks.keys())add('TRACK_ADDED',k,'Animation channel was added.');
+ }
+ return {pass:issues.length===0,issues,before:a,after:b};
+}

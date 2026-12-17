@@ -1,0 +1,38 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {buildBeatClip} from '../dist/index.js';
+import {rotationCurve,rotationTangent,translationCurve,translationTangent} from '../dist/beat-curve.js';
+import {compile} from '../dist/compile.js';
+import {sample} from '../dist/animation.js';
+import {quat} from '../dist/geometry.js';
+import {qDistance} from '../dist/quaternion.js';
+const z=[0,0,0];
+const mm=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+test('nonuniform through Béziers carry linear and angular velocity across a knot',()=>{
+ const p=[0,0,0],c=[0,.2,0],n=[0,.75,0],d0=.33,d1=.8,eps=1e-6;
+ const tv=translationTangent(p,c,n,d0,d1);
+ const l=translationCurve(p,c,z,tv,d0,1-eps/d0),r=translationCurve(c,n,tv,z,d1,eps/d1);
+ assert.ok(Math.abs(mm(c,l)/eps-mm(c,r)/eps)<1e-5);
+ const a=quat([0,0,0]),b=quat([20,0,0]),e=quat([68,0,0]),qv=rotationTangent(a,b,e,d0,d1);
+ const left=rotationCurve(a,b,z,qv,d0,1-eps/d0),right=rotationCurve(b,e,qv,z,d1,eps/d1);
+ assert.ok(Math.abs(qDistance(left,b)/eps-qDistance(right,b)/eps)<1e-5);
+ assert.ok(qDistance(left,b)/eps>.5);
+ assert.deepEqual(translationTangent(p,c,p,d0,d1),z,'reversal should not overshoot');
+ assert.deepEqual(rotationTangent(a,b,a,d0,d1),z);
+});
+test('through survives LINEAR glTF bake while hold decelerates; legacy beat ease is unchanged',async()=>{
+ const r={name:'through',palette:{yellow:'#ded442'},parts:[{id:'tile',material:'yellow',shape:'box',size:[1,1,1]}]};
+ const p={name:'slide',sampleRate:60,beats:[{id:'from',at:0},{id:'break',at:.38,pose:{tile:{move:[.35,0,0],turn:[0,0,35]}}},{id:'to',at:.9,pose:{tile:{move:[1,0,0],turn:[0,0,100]}}}]};
+ const testPlan=(join)=>({...p,beats:p.beats.map((b,i)=>i===1&&join?{...b,join}:b)});
+ const value=async join=>compile({...r,clips:[(await buildBeatClip(r,testPlan(join))).clip]}).clips[0].channels;
+ const [through,hold,legacy]=await Promise.all([value('through'),value('hold'),value(undefined)]);
+ const l=through[0],t=.38,dt=.016;
+ const v=(a,b)=>(sample(l,b)[0]-sample(l,a)[0])/(b-a);
+ assert.ok(v(t-dt,t)>.9&&v(t,t+dt)>.9);
+ assert.ok(Math.abs(v(t-dt,t)-v(t,t+dt))<.15);
+ assert.ok((sample(hold[0],t+dt)[0]-sample(hold[0],t)[0])/dt<.15);
+ assert.deepEqual(hold[0].values,legacy[0].values);
+ assert.ok(qDistance(sample(through[1],t),sample(through[1],t+dt))>.02);
+ for(let i=1;i<l.times.length;i++)assert.ok(sample(l,l.times[i])[0]>=sample(l,l.times[i-1])[0]);
+ await assert.rejects(buildBeatClip(r,{...p,beats:[{...p.beats[0],join:'through'},...p.beats.slice(1)]}),/preceding and following/);
+});

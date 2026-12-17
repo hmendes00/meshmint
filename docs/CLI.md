@@ -1,0 +1,77 @@
+# MeshMint command index
+
+Run commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --strict`. See the [SDK quick start](../README.md).
+
+```text
+Usage: meshmint --version
+       meshmint <recipe.json> <output-directory> [--strict]
+       meshmint ship-check <recipe.json> <ship.json>
+       meshmint ship <recipe.json> <ship.json> <output-directory>
+       meshmint inspect <recipe.json> [--strict]
+       meshmint character-revise <recipe.json> <revision.json> <new-output-directory>
+       meshmint character-review <review.json> <new-output-directory> [--strict]
+       meshmint character-motion <recipe.json> <review.json>
+       meshmint character-style <recipe.json> <styles.json> <new-output-directory>
+       meshmint character-ink <input.png> <regions.json> <new-output-directory>
+       meshmint character-silhouette <before.png> <after.png> <review.json>
+       meshmint character-wardrobe <recipe.json> <plan.json> <new-output-directory>
+       meshmint palette-audit <recipe.json>
+       meshmint faces <recipe.json> <part-id> [face-id] [--strict]
+       meshmint patch <recipe.json> <patch.json> <next-recipe.json> [--strict]
+       meshmint atlas <recipe.json> <atlas.json> <new-output-directory> [--strict]
+       meshmint atlas-bleed <audit.json>
+       meshmint outline-doctor <recipe.json> <selector> <fresh-output-dir>
+       meshmint lod <recipe.json> <lod.json> <new-output-directory> [--strict]
+       meshmint lod-review <review.json> <fresh-output-dir> [--strict]
+       meshmint revision-check <before.glb> <after.glb> <contract.json>
+       meshmint route-check <route.json> [--strict]
+       meshmint route-clearance <asset.glb> <route.json>
+       meshmint mesh-clearance <asset.glb> <zones.json>
+       meshmint asset-fit <asset.glb> <fit.json> <new-output-directory>
+       meshmint kit-check <manifest.json>
+       meshmint kit-release <manifest.json> <new-output-directory>
+       meshmint sculpt-revise <plan.json> <patch.json> <new-output-directory>
+       meshmint paint <scene.json> <new-output-directory>
+       meshmint ink <input.png> <ink.json> <new-output-directory>
+       meshmint capture-parts <asset.glb>
+       meshmint capture <asset.glb> <shots.json> <new-output-directory> [--strict]
+       meshmint bridge <recipe.json> <bridges.json> <new-output-directory>
+       meshmint npc-profile <profile.json>
+       meshmint npc-check <profile.json> <atlas-directory> [--ship <package.json>] [--compare <new-output-directory>]
+       meshmint npc-prepare <profile.json> <actor.json> <new-output-directory>
+       meshmint sprite-preflight <atlas-directory> [budget.json]
+       meshmint sprite-equivalence <atlas-directory> <packed-manifest.json>
+       meshmint sprite-contact <atlas-directory> [review.json] <new-output-directory>
+       meshmint sprite-place <atlas-directory> <placement.json> <new-output-directory>
+       meshmint stage-pan <scene.json> <new-output-directory>
+       meshmint room <room.json> <new-output-directory> [--strict]
+       meshmint room-runtime <room.json> <new-output-directory> [--strict]
+       meshmint stage-read <scene.json> <new-output-directory> [--strict]
+       meshmint sprite-batch <batch.json> <new-output-directory> [--reuse <previous-batch-directory>]
+       meshmint sprites <asset.glb> <sprites.json> <new-output-directory> [--incremental] [--reuse <previous-directory>]
+       meshmint compare <base.glb> <revision.glb> <shots.json> <new-output-directory> [--strict]
+       meshmint unwrap <recipe.json> <unwrap.json> <new-output-directory>
+       meshmint bake <recipe.json> <bake.json> <new-output-directory> [--strict]
+       meshmint project <high.json> <low.json> <projection.json> <new-output-directory> [--strict]
+       meshmint weight-transfer <source.json> <target.json> <weights.json> <new-output-directory>
+       meshmint foot-plant <character.json> <ik.json> <new-output-directory>
+       meshmint walk-author <recipe.json> <plan.json> <new-output-directory>
+       meshmint hero-sculpt <plan.json> <new-output-directory>
+       meshmint form-build <plan.json> <new-output-directory>
+       meshmint coral-fuse <plan.json> <fusion.json> <new-output-directory>
+       meshmint form-revise <before.json> <next.json> <lock.json> <new-output-directory>
+       meshmint complex-rig <recipe.json> <plan.json> <new-output-directory>
+       meshmint retarget <source.json> <target.json> <retarget.json> <new-output-directory>
+       meshmint adorn <recipe.json> <details.json> <new-recipe.json>
+       meshmint batch <recipe.json> <batch.json> <new-output-directory>
+       meshmint grip <recipe.json> <grip.json> <new-output-directory> [--strict]
+       meshmint gaze <recipe.json> <gaze.json> <new-output-directory> [--strict]
+       meshmint beats <recipe.json> <beats.json> <new-output-directory> [--strict]
+       meshmint polish-preview <control.glb> <revised.glb> <polish.json> <new-output-directory> [--strict]
+       meshmint motion-preview <asset.glb> [comparison.glb] <preview.json> <new-output-directory>
+       meshmint motion-review <recipe.json> <review.json> [--strict]
+       meshmint poses <recipe.json> <output-directory> <clip> <time,time,...> [--strict]
+
+For ink sprites, start with examples/INK-NPC.md. For character revisions, start with examples/CHARACTER-WORKFLOW.md.
+Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
+```

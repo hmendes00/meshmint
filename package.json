@@ -1,0 +1,36 @@
+{
+  "name": "meshmint",
+  "version": "0.86.0",
+  "description": "Headless TypeScript authoring for stylized game assets.",
+  "directories": {
+    "example": "examples",
+    "test": "test"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/copy-solid-kernel.mjs",
+    "release:zip": "node scripts/package-release.mjs",
+    "test": "npm run build && node --test",
+    "examples": "npm run build && node examples/build.mjs",
+    "bench": "npm run build && node examples/bench.mjs"
+  },
+  "type": "module",
+  "private": true,
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "import": "./dist/index.js"
+  },
+  "bin": {
+    "meshmint": "./cli.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "gltf-validator": "2.0.0-dev.3.10",
+    "js-tiktoken": "1.0.21",
+    "manifold-3d": "4.0.0",
+    "three": "0.187.0",
+    "typescript": "7.0.2",
+    "xatlas-wasm": "0.2.0"
+  }
+}

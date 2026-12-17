@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "warm-paper-npc",
+  "version": "1.0.0",
+  "guidance": [
+    "At gameplay size, keep the hat and carried object distinct in silhouette.",
+    "Use a low-contrast coat and leave the lightest values to the player character."
+  ],
+  "sprite": {
+    "width": 160,
+    "height": 192,
+    "target": [
+      -0.08,
+      0.96,
+      0
+    ],
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "orthoHeight": 2.33,
+    "direction": [
+      0.4,
+      0.07,
+      1
+    ],
+    "lighting": "flat",
+    "fps": 10,
+    "ink": {
+      "palette": [
+        {
+          "at": 0,
+          "color": "#22252a"
+        },
+        {
+          "at": 0.17,
+          "color": "#393539"
+        },
+        {
+          "at": 0.325,
+          "color": "#64524c"
+        },
+        {
+          "at": 0.55,
+          "color": "#9c7961"
+        },
+        {
+          "at": 0.89,
+          "color": "#baa185"
+        }
+      ],
+      "retainColor": 0,
+      "transition": 0.023,
+      "softness": 0.24,
+      "grain": 0.075,
+      "pigment": 0.1,
+      "seed": 36,
+      "edge": {
+        "color": "#211f24",
+        "radius": 2,
+        "strength": 0.89,
+        "hardness": 0.85,
+        "variation": 0.26
+      }
+    }
+  },
+  "rules": {
+    "baseColors": [
+      "#282330",
+      "#312b41",
+      "#44304c",
+      "#5d365d",
+      "#714372",
+      "#996287",
+      "#be8cad",
+      "#f9c7de"
+    ],
+    "recipeBudget": {
+      "triangles": 4000
+    },
+    "spriteBudget": {
+      "maxSheetSide": 2048,
+      "maxPngBytes": 1500000
+    },
+    "requiredClips": [
+      "idle",
+      "notice"
+    ]
+  },
+  "review": {
+    "height": 72,
+    "matte": "#ded2b8"
+  }
+}

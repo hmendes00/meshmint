@@ -1,0 +1,22 @@
+{
+  "name":"Fallen Lantern Arch",
+  "palette":{"sandstone":"#a99479"},
+  "budget":{"triangles":2200},
+  "forms":[{
+    "kind":"ruin-arch",
+    "options":{
+      "id":"gate",
+      "opening":[1.42,1.67],
+      "rise":0.60,
+      "thickness":0.40,
+      "depth":0.68,
+      "stones":11,
+      "courses":6,
+      "weather":0.77,
+      "asymmetry":0.58,
+      "seed":52,
+      "breaks":[{"stone":2,"amount":0.39},{"stone":7,"amount":0.54},{"stone":8,"amount":0.28}],
+      "material":"sandstone"
+    }
+  }]
+}

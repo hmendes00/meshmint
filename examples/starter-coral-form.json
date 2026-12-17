@@ -1,0 +1,34 @@
+{
+  "name":"Tinted Reef Study",
+  "palette":{"coral":"#ae976f","stone":"#756758"},
+  "budget":{"triangles":2900},
+  "parts":[
+    {"id":"rock-primary","shape":"box","size":[0.58,0.20,0.46],"bevel":0.063,"at":[0,0.10,0],"rotate":[0,-17,0],"material":"stone"},
+    {"id":"rock-shoulder","shape":"box","size":[0.35,0.13,0.37],"bevel":0.037,"at":[0.24,0.065,-0.04],"rotate":[0,23,0],"material":"stone"}
+  ],
+  "forms":[{
+    "kind":"coral-growth",
+    "options":{
+      "id":"reef",
+      "material":"coral",
+      "seed":11,
+      "normal":[0,0,1],
+      "sides":7,
+      "segments":5,
+      "maxTriangles":2500,
+      "roots":[
+        {"id":"lead","at":[0.02,0.145,0.02],"aim":[0.15,1,0.04],"length":1.49,"radius":0.159,"tip":0.19,"bend":0.10,
+          "forks":[
+            {"id":"outer","at":0.38,"length":0.60,"radius":0.63,"spread":56,"azimuth":0,"tip":0.20,
+              "forks":[{"id":"wing","at":0.57,"length":0.47,"radius":0.59,"spread":37,"azimuth":175}]},
+            {"id":"high","at":0.65,"length":0.39,"radius":0.56,"spread":43,"azimuth":170,"tip":0.23}
+          ]},
+        {"id":"sweep","at":[-0.08,0.16,0.05],"aim":[-0.65,0.89,0.19],"length":1.10,"radius":0.117,"tip":0.22,"bend":0.08,
+          "forks":[
+            {"id":"finger","at":0.43,"length":0.50,"radius":0.60,"spread":47,"azimuth":160,"tip":0.25},
+            {"id":"spur","at":0.70,"length":0.32,"radius":0.54,"spread":34,"azimuth":12,"tip":0.24}
+          ]}
+      ]
+    }
+  }]
+}

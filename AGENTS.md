@@ -1,0 +1,15 @@
+# MeshMint: start here
+
+This is the ready-to-run SDK. Use Node.js 20+; do not run npm install/build. The engine, not MeshMint, owns movement, physics simulation, and gameplay.
+
+1. **Pick the output.** 3D: [recipe reference](docs/RECIPES.md). NPC atlas: [Ink NPC](examples/INK-NPC.md). Layered stage: [room layers](examples/LAYERED-ROOM.md) and [room handoff](examples/ROOM-HANDOFF.md).
+If the project supplies a versioned NPC profile, read it with `npc-profile` before authoring. Use [the profile workflow](examples/NPC-PROFILE.md) to keep the same camera, ink, and budgets without copying them into each character.
+
+2. **Triage before generating more.** Build `examples/starter-lantern.json` once, then write your own small recipe. Use stable part, clip, layer, and socket IDs. Give the asset a budget and an intended camera/scale.
+3. **Edit the source, not the export.** Use `schema.json` for JSON parts and `dist/index.d.ts` for the typed API. Try a small variation before authoring dozens of parts. Keep grounding, trim offsets, and the fixed game camera across variants.
+4. **Verify the requested deliverable.** Run strict compile or room checks and inspect at gameplay size. A valid GLB or a passing image check isn't an engine integration or an art-quality verdict.
+5. **Read structured errors correctly.** Successful CLI results come on stdout. Thrown errors are JSON on stderr. Some completed checks print a report to stdout but exit 1; inspect both. Use new output directories for baking/proofs.
+
+`node cli.mjs --help` (or [commands](docs/CLI.md)) lists the supported commands. Do not ship generated proof outputs or intermediate build folders with the SDK.
+
+For a character wardrobe or silhouette change, use [the character revision workflow](examples/CHARACTER-WORKFLOW.md). Verify the output at a fixed gameplay camera. Preserve clips and named markers unless asked to change them.

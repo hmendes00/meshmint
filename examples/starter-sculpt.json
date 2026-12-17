@@ -1,0 +1,15 @@
+{
+  "name":"Stone Mask",
+  "bounds":{"min":[-1,-0.9,-0.6],"max":[1,1.05,0.95]},
+  "levels":[34,28],
+  "maxTriangles":9000,
+  "material":"stone",
+  "palette":{"stone":"#507a75","ochre":"#c98b50"},
+  "brushes":[
+    {"id":"head","shape":"ellipsoid","at":[0,0,0],"radii":[0.52,0.61,0.34]},
+    {"id":"nose","shape":"ellipsoid","at":[0,-0.07,0.31],"radii":[0.17,0.23,0.26],"blend":0.11},
+    {"id":"brows","shape":"stroke","points":[[0.1,0.26,0.25,0.11],[0.31,0.31,0.18,0.08],[0.45,0.27,0.07,0.03]],"mirror":"x","blend":0.09},
+    {"id":"sockets","shape":"ellipsoid","op":"carve","at":[0.235,0.13,0.32],"radii":[0.13,0.09,0.15],"blend":0.02,"mirror":"x"}
+  ],
+  "finish":[{"id":"brow-gilt","material":"ochre","at":[0.2,0.32,0.29],"radii":[0.17,0.14,0.15],"mirror":"x"}]
+}

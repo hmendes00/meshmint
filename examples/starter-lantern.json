@@ -1,0 +1,457 @@
+{
+  "name": "Waylight Beacon",
+  "ground": true,
+  "budget": {
+    "triangles": 800,
+    "materials": 5,
+    "bytes": 38000,
+    "maxSize": [
+      1,
+      1.7,
+      1
+    ]
+  },
+  "palette": {
+    "iron": "#37504d",
+    "jade": "#578b73",
+    "ochre": "#ffc26c",
+    "ivory": "#ffe1a4",
+    "shadow": "#243b37"
+  },
+  "parts": [
+    {
+      "id": "pedestal",
+      "material": "iron",
+      "shape": "lathe",
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          0.34,
+          0
+        ],
+        [
+          0.34,
+          0.08
+        ],
+        [
+          0.29,
+          0.13
+        ],
+        [
+          0.24,
+          0.14
+        ],
+        [
+          0.24,
+          0.26
+        ],
+        [
+          0.33,
+          0.34
+        ],
+        [
+          0,
+          0.34
+        ]
+      ],
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "sides": 8
+    },
+    {
+      "id": "lower-trim",
+      "material": "jade",
+      "shape": "cylinder",
+      "radius": 0.351,
+      "height": 0.08,
+      "at": [
+        0,
+        0.38,
+        0
+      ],
+      "sides": 8
+    },
+    {
+      "id": "amber-core",
+      "material": "ochre",
+      "shape": "lathe",
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          0.235,
+          0
+        ],
+        [
+          0.27,
+          0.13
+        ],
+        [
+          0.27,
+          0.42
+        ],
+        [
+          0.21,
+          0.6
+        ],
+        [
+          0,
+          0.6
+        ]
+      ],
+      "at": [
+        0,
+        0.4,
+        0
+      ],
+      "sides": 8
+    },
+    {
+      "id": "light-cap",
+      "material": "ivory",
+      "shape": "lathe",
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          0.14,
+          0
+        ],
+        [
+          0.1,
+          0.14
+        ],
+        [
+          0,
+          0.22
+        ]
+      ],
+      "at": [
+        0,
+        1,
+        0
+      ],
+      "sides": 8
+    },
+    {
+      "id": "strut-0",
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-0",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-1",
+      "rotate": [
+        0,
+        45,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-1",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-2",
+      "rotate": [
+        0,
+        90,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-2",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-3",
+      "rotate": [
+        0,
+        135,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-3",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-4",
+      "rotate": [
+        0,
+        180,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-4",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-5",
+      "rotate": [
+        0,
+        225,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-5",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-6",
+      "rotate": [
+        0,
+        270,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-6",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strut-7",
+      "rotate": [
+        0,
+        315,
+        0
+      ],
+      "parts": [
+        {
+          "id": "rib-7",
+          "material": "iron",
+          "shape": "box",
+          "size": [
+            0.062,
+            0.56,
+            0.067
+          ],
+          "at": [
+            0,
+            0.69,
+            0.288
+          ],
+          "rotate": [
+            5,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roof",
+      "material": "jade",
+      "shape": "lathe",
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          0.38,
+          0
+        ],
+        [
+          0.38,
+          0.065
+        ],
+        [
+          0.29,
+          0.135
+        ],
+        [
+          0.16,
+          0.235
+        ],
+        [
+          0.071,
+          0.285
+        ],
+        [
+          0,
+          0.285
+        ]
+      ],
+      "at": [
+        0,
+        0.95,
+        0
+      ],
+      "sides": 8
+    },
+    {
+      "id": "finial",
+      "material": "iron",
+      "shape": "cylinder",
+      "radius": 0.076,
+      "height": 0.09,
+      "at": [
+        0,
+        1.25,
+        0
+      ],
+      "topRadius": 0.025,
+      "sides": 8
+    },
+    {
+      "id": "front-mask",
+      "material": "shadow",
+      "shape": "box",
+      "size": [
+        0.149,
+        0.171,
+        0.028
+      ],
+      "at": [
+        0,
+        0.61,
+        0.329
+      ]
+    }
+  ]
+}

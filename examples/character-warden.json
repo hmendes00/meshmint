@@ -1,0 +1,17 @@
+{
+  "name": "Marsh Lantern Warden",
+  "palette": {"ink":"#26292b","felt":"#746451","hide":"#635b48","light":"#cbb885","iron":"#464848","wax":"#d0a96f"},
+  "rigs":{"warden":{"joints":[{"id":"root"},{"id":"forearm","parent":"root","at":[0.22,0.67,0],"sockets":[{"id":"grip","socket":"lantern","at":[0.27,0,0.05]}]}]}},
+  "parts":[
+    {"id":"cape","shape":"mesh","vertices":[[-0.26,0.21,0],[0.27,0.20,0],[0.19,0.75,0],[-0.11,0.78,0],[-0.17,0.47,0.12]],"faces":[{"id":"hem","vertices":[0,1,4]},{"id":"fold","vertices":[1,2,4]},{"id":"top","vertices":[2,3,4]},{"id":"edge","vertices":[3,0,4]},{"id":"back0","vertices":[0,2,1]},{"id":"back1","vertices":[0,3,2]}],"material":"felt","skin":{"rig":"warden","weights":[[["root",1]],[["root",0.9],["forearm",0.1]],[["root",0.8],["forearm",0.2]],[["root",1]],[["root",0.95],["forearm",0.05]]]}},
+    {"id":"hood","shape":"extrude","outline":"M -0.26 0.66 Q -0.29 1.03 -0.03 1.08 Q 0.18 1.09 0.29 0.84 L 0.14 0.70 Q 0.01 0.62 -0.26 0.66 Z","depth":0.14,"material":"ink","skin":{"rig":"warden","joint":"root"}},
+    {"id":"face","shape":"extrude","outline":"M -0.13 0.77 Q -0.12 0.95 0.06 0.95 Q 0.18 0.93 0.18 0.82 Q 0.14 0.73 -0.03 0.74 Z","depth":0.04,"at":[0,0,0.14],"material":"light"},
+    {"id":"eye","shape":"sphere","radius":0.025,"sides":10,"rings":6,"at":[0.092,0.867,0.19],"material":"ink"},
+    {"id":"boot-left","shape":"box","size":[0.18,0.11,0.13],"at":[-0.12,0.055,0],"bevel":0.018,"material":"ink"},
+    {"id":"boot-right","shape":"box","size":[0.18,0.11,0.13],"at":[0.11,0.055,0.04],"bevel":0.018,"material":"ink"},
+    {"id":"sleeve","shape":"tube","path":[[0.22,0.67,0],[0.37,0.60,0.02],[0.48,0.67,0.05]],"radius":0.062,"sides":8,"material":"hide","skin":{"rig":"warden","joint":"forearm"}},
+    {"id":"lantern","shape":"box","size":[0.14,0.19,0.10],"bevel":0.012,"at":[0.49,0.54,0.05],"material":"iron","skin":{"rig":"warden","joint":"forearm"}},
+    {"id":"window","shape":"box","size":[0.089,0.12,0.016],"bevel":0.005,"at":[0.49,0.54,0.104],"material":"wax","skin":{"rig":"warden","joint":"forearm"}}
+  ],
+  "clips":[{"name":"lift","duration":0.8,"tracks":[{"node":"warden/forearm","turn":[[0,0,0,0],[0.28,0,0,48],[0.57,0,0,48],[0.8,0,0,0]]}]}]
+}

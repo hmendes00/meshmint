@@ -1,0 +1,40 @@
+# Model and animation recipes
+
+MeshMint exports standard GLB from editable JSON recipes or typed objects. Run `node cli.mjs recipe.json model-out --strict`. `node cli.mjs inspect recipe.json --strict` reports without making files. See [exact command syntax](CLI.md), the [JSON schema](../schema.json), and [TypeScript declarations](../dist/index.d.ts).
+
+## Coordinates and simple parts
+
+3D work is right-handed in meters, +X right, +Y up, +Z front. Nodes accept optional `at`, degrees `rotate` in X/Y/Z order, and positive `scale`. Start with a few named parts and materials before adding details.
+
+| Shape | Typical fields |
+|---|---|
+| `box` | `size:[x,y,z]`, optional flat `bevel` |
+| `cylinder` | `radius`, `height`, `sides`; optional `topRadius` (0 makes a cone) |
+| `sphere` | `radius`, `sides`, `rings` |
+| `extrude` | XY `outline`, `depth`, optional `holes` or convex `bevel` (not both) |
+| `lathe` | bottom-to-top `profile` as [radius,Y], `sides` |
+| `tube` | `path`, `radius`, optional `innerRadius`, `sides`, `steps` |
+| `solid` | `operation` of union, subtract or intersection, plus `operands` |
+| `mesh` | `vertices` and named `faces` for authored topology |
+| Group (no shape field) | `id`, `parts`, optional `pivot` and `mirror` |
+
+Example detail with a curved silhouette:
+
+```json
+{"id":"cap","shape":"extrude","material":"paint","depth":0.08,
+ "outline":"M 0 0 L 1 0 Q 1.2 0.5 1 1 L 0 1 Z"}
+```
+
+Use absolute M/L/Q/C/Z, one closed path per string (or a point array), up to 512 flattened points per contour. Pass separate hole contours. Use `curveTolerance` in local units (default 0.002), not screen pixels. `ground:true` moves the whole asset to Y=0 and centers X/Z; leave it off for prescribed origins. Group `pivot:[x,y,z]` offsets the rotation and scale anchor without redoing neutral child offsets. Omit optional transforms, rather than setting them to null.
+
+## Materials, budgets, and component kits
+
+The palette maps names to six-digit sRGB colors or material objects. Reuse finishes where appropriate. GLB can embed color, normal, ORM, and emissive maps. Named faces can target separate finishes and UVs. Use `faces` to inspect and `patch` for a named topology or material revision. Use `unwrap`, `atlas`, `bake`, or `project` where needed; validate seams and texture appearance with the actual camera. `lod` is static simplification, not an automatic engine LOD policy.
+
+A budget may set limits on triangles, materials, textures, primitives, bytes, and size. Review expanded triangles and primitives (not just unique meshes). `palette-audit` lists used, unused and identical finishes; an 18-material limit is not built in. Repeatable modules can use named components and authored sockets; check assembled collisions separately. Standard GLBs are not automatically batched; use `batch` for compatible geometry when needed.
+
+## Motion and cameras
+
+Name animation targets. Use `move`, `turn` or quaternion `orient`, and `stretch` tracks on the same group or joint IDs across revisions. Keys use seconds. A compiled loop closes at the first transform; rotationally symmetric **sprite** loops can be checked in pixels by the sprite exporter separately. For skeletons and editable poses use the typed APIs, or `beats`, `poses`, `bridge`, `foot-plant`, `retarget`, `gaze`, and `grip`. Always inspect playback and planted contact before accepting motion.
+
+For PBR or sprite baking, point `MESHMINT_CHROME` at a local Chromium executable and run `capture` or `sprites`. Preserve a single logical frame, projected origin and camera for sprite variants. Use the [Ink NPC guide](../examples/INK-NPC.md) for trimmed sheets and runtime playback, or the [room guide](../examples/LAYERED-ROOM.md) for registered layers and camera rules.

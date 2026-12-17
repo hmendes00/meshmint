@@ -1,0 +1,13 @@
+{
+  "palette": [
+    {"at":0,"color":"#211a25"},
+    {"at":0.20,"color":"#413039"},
+    {"at":0.34,"color":"#51514a"},
+    {"at":0.52,"color":"#8b755a"},
+    {"at":0.67,"color":"#c39864"},
+    {"at":0.82,"color":"#f3ca89"},
+    {"at":0.92,"color":"#ffe4ab"}
+  ],
+  "transition":0.09,"retainColor":0.30,"softness":0.66,"grain":0.10,"pigment":0.21,"seed":72,
+  "edge":{"color":"#2f212b","radius":3,"strength":0.45}
+}

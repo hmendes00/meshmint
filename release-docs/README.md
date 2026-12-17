@@ -1,0 +1,59 @@
+# MeshMint SDK
+
+MeshMint is a headless game-asset authoring library. It turns recipes into GLBs, sprite sheets, and layered room previews. The engine owns gameplay.
+
+**Node.js 20 or newer.** Unzip and run. You do not need to install npm dependencies or compile TypeScript. Chromium is optional and used only for WebGL captures, sprite baking, and motion previews.
+
+```sh
+node cli.mjs --version
+node cli.mjs examples/starter-lantern.json lantern-out --strict
+```
+
+The second command produces `model.glb`, `report.json`, and orthographic SVG views. Keep the recipe as your editable source; the GLB is a build artifact.
+
+| If you're building… | Start here |
+|---|---|
+| An AI-agent workflow | [AGENTS.md](AGENTS.md) |
+| A 3D asset, prop kit, or animation | [Recipe reference](docs/RECIPES.md) |
+| First-pass silhouettes and exact named mesh edits | [Game forms](examples/FORM-BUILD.md) |
+| One connected low-poly coral, editable source | [Coral growth and fusion](examples/CORAL-GROWTH.md) |
+| A sculpted form with volumes, cuts, and relief | [Hero sculpting](examples/HERO-SCULPT.md) |
+| A named sculpt edit with untouched 3D zones | [Sculpt revision](examples/SCULPT-REVISION.md) |
+| Checking visible art against a play opening | [Mesh clearance](examples/MESH-CLEARANCE.md) |
+| A cross-kit opening change with fixed connectors | [Kit release](examples/KIT-RELEASE.md) |
+| Live bone targets, contacts, and release baked into a game clip | [Complex rig authoring](examples/COMPLEX-RIG.md) |
+| A new character or an existing atlas for a cast | [NPC profiles](examples/NPC-PROFILE.md) |
+| A side-view character atlas | [Ink NPC guide](examples/INK-NPC.md) |
+| A layered 2D/2.5D room | [Layered room workflow](examples/LAYERED-ROOM.md) |
+| Live browser playback for a room | [Three.js room runtime](examples/LIVE-ROOM.md) |
+| A scrolling room, waterline, or ground-contact check | [Side-on art checks](examples/SIDE-ON.md) |
+| Room physics, camera travel, reflections, or materials | [Room handoff](examples/ROOM-HANDOFF.md) |
+| Proving a late edit, contact, or repack is safe | [Asset assurance](examples/ASSET-ASSURANCE.md) |
+| Bounds, trim, palettes, pivots, and delivery | [Production checks](examples/PRODUCTION.md) |
+
+Use [CLI commands](docs/CLI.md), [recipe schema](schema.json), or the [TypeScript declarations](dist/index.d.ts) rather than guessing arguments.
+
+## Use as a library
+
+```ts
+import { buildAsync, define } from "./dist/index.js";
+import { writeFile } from "node:fs/promises";
+
+const recipe = define({
+  name: "Supply chest",
+  ground: true,
+  palette: { wood: "#a16f4d" },
+  parts: [
+    { id: "body", shape: "box", size: [0.8, 0.5, 0.55], material: "wood" }
+  ]
+});
+const { glb, report } = await buildAsync(recipe, { strict: true });
+await writeFile("chest.glb", glb);
+console.log(report.triangles);
+```
+
+The example assumes your TypeScript file is next to `dist/`; adapt the import path if your SDK lives elsewhere. For game runtime code, import only the player or engine adapter you need.
+
+See [third-party notices](THIRD_PARTY.md) for bundled runtime licenses.
+
+For named-part edits, safe outfit variants, and gameplay-scale checks, start with the [character workflow](examples/CHARACTER-WORKFLOW.md).

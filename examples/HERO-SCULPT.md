@@ -1,0 +1,133 @@
+# Hero sculpt: author organic masses as named edits
+
+Use this for an organic bust, monster head, horn cluster, or stylized organic
+prop. Work in metres, +Y up, +Z front. The input is a bounded field, not an
+existing polygon mesh. Author the skull, jaw, neck and chest from ellipsoids,
+then block out the silhouette using tapered pressure strokes. Add cuts and
+color after the silhouette reads from the actual camera.
+
+Start with [starter-sculpt.json](starter-sculpt.json):
+
+```sh
+node cli.mjs hero-sculpt examples/starter-sculpt.json out-hero
+```
+
+The result is `model.glb` and `report.json`. Keep the JSON plan as the editable
+source. To place the result in a scene, load or instance the static GLB in the
+game engine; this is not a shape in the ordinary MeshMint `Recipe` format.
+For code, call `buildHeroSculpt(plan)` for the GLB bytes, report, and a quick SVG
+preview function. Evaluate the GLB in a real renderer at your gameplay size,
+and in an independent engine import before shipping.
+
+## Quick decisions
+
+- **Build a smooth cheek or neck:** add a second ellipsoid with `blend: 0.08`
+  rather than intersecting independent meshes. Radii are half-extents.
+  `rotate: [x,y,z]` uses Euler degrees in the normal MeshMint convention.
+  A larger blend can bridge small gaps or inflate a profile, so inspect the
+  silhouette rather than treating it as just a shading parameter.
+- **Make a tapered tentacle, horn or crease:** use `shape:"stroke"` with a list
+  of `[x,y,z,radius]` points. The radius varies linearly along each segment,
+  and its envelope is round. Add intermediate controls for a bend instead of
+  expecting a curve spline. Don't author two points at the same position.
+  Use `flatten:{"normal":[0,0,1],"ratio":0.25}` for fin membranes, flattened
+  ridges, or broad thin cuts instead of round tubes. The thickness along the
+  chosen direction shrinks to 25%; in perpendicular directions width stays
+  authored. Point radii still vary along each segment. The thin direction is
+  fixed for a stroke (mirror reflects it). Tune the blend with the thinner
+  stroke and leave multiple grid samples across important edges.
+- **Carve a socket or draw a scar:** set `op:"carve"` on a brush after the base.
+  A deeply buried cut can make an enclosed cavity; check component count and
+  make sure a visible scar actually intersects the exterior. Pass a `mask` with
+  `at`, `radii`, optional `rotate` and `fade` for a local edit. Outside the
+  mask no field values change; changing geometry near the boundary can still
+  affect sampled triangles/normals there.
+- **Sculpt clean stone beside organic forms:** use `shape:"ring"` with
+  `at`, `innerRadius`, `outerRadius`, and `height` for an upright rim with
+  a real bore and planar caps. Use `shape:"box"` with `at` and `size` as an
+  additive block or a planar chisel. Both accept Euler `rotate` and a small
+  `round` fillet in meters. Use little or no `blend` where a stone surface
+  should meet skin cleanly instead of melting into it. Cut entirely across
+  the rim wall to create a visible break.
+- **Carve a real arched opening:** use `shape:"arch"` with `op:"carve"`,
+  an authored center `at`, full `size:[width,height,depth]`, and the optional
+  elliptical cap height `rise` (default half the width, limited by height).
+  It gives vertical jambs below the springline at
+  `at.y + size.y / 2 - rise` and a curved cap above it. Give a walk-through
+  extra width, make the cut deeper than the art, and put the springline above
+  the required headroom. Verify the exported opening with
+  [mesh clearance](MESH-CLEARANCE.md).
+- **Repeat without maintenance:** `mirror:"x"` stamps the brush onto both sides
+  about x=0. Paint volume selectors can also mirror. Keep scars, crests, or
+  other individual details unmirrored. Mirror before writing a narrow mask;
+  the mask is evaluated in authored coordinates, not mirrored automatically.
+- **Paint a region without altering its geometry:** add an ellipsoidal
+  `finish` rule with a named `material`. Rules are ordered; the last matching
+  volume wins. By default, assignment tests triangle centroids and writes one
+  primitive per used material, so crisp boundaries follow triangulation and
+  can look jagged at coarse resolution. Named supports are `color`,
+  `roughness`, `metallic` and `emissive`; this tool does not produce UVs or
+  texture maps.
+  Use `finishMode:"tint"` for softly painted transitions on one shared PBR
+  material. Each volume takes an optional `feather` (default 0.035, in the
+  volume's approximate distance units; 0 for a hard selection). Volumes blend
+  in listed order using linear-light vertex colors. The base material sets
+  roughness, metalness and emissive for the whole mesh in this mode; use slots
+  if regions need different physical material properties. Vertex tint adds
+  color data, not triangles, and its spatial resolution still depends on the
+  mesh. Review the GLB under the actual game renderer.
+- **Keep a hard triangle budget:** set `maxTriangles` and a strictly decreasing
+  list such as `levels:[64,48,36]`. The builder uses the first nonempty level
+  within budget and lists every attempt. These are longest-grid-axis samples,
+  not requested triangle counts. Finer features can disappear at lower tiers;
+  inspect the chosen bake, especially small eyes, scars and horn tips. If none
+  fits, change the plan; the builder never silently breaks the budget.
+- **Keep a fine carve under a lower triangle cap:** add
+  `"decimate":{"maxError":0.006}` and try a higher `levels` grid first.
+  This uses the bundled WebAssembly mesh reducer after extraction. The
+  reported `estimatedError` is the kernel's estimate in meters, not a
+  continuous surface guarantee. When reduction creates a bad edge, the next
+  attempt protects its local neighborhood; the tool tries a lower authored
+  tier if the result still misses the triangle or topology requirements.
+  When the source is first approved, put important regions in
+  `decimate.protect` as an array of world-space `{min,max}` boxes. The
+  reducer locks triangles overlapping them and one adjacent ring of
+  vertices. This can cost polygons; keep the zones tight. It is not a
+  promise that a later edit will preserve geometry. Pair these locks
+  with the [exact exported-sculpt revision check](SCULPT-REVISION.md).
+  Do not add locks or change grid settings silently after approval;
+  rebuilding with different locks can itself change an existing asset.
+  Check the silhouette, contact surfaces, and small cutouts in the exported
+  model. For regions with separate material slots, the slots are classified
+  again in the reduced mesh, not individually locked. Use the CLI or
+  `await buildHeroSculptAsync(plan)` for this option.
+  If a detailed brush stack exceeds the default 30 million grid field
+  evaluations per tier, set an explicit `maxFieldEvaluations` (hard cap
+  240 million). That's a work limit, not a quality or runtime guarantee.
+
+A useful first loop is silhouette → camera → carve → rerender → budget
+check. Reserve working-box padding: a clipped surface is an error, not an
+implicit cut. Start at 32–48 grid divisions, and move to finer levels only if
+the rendered asset shows the need. Cost grows with sampled grid volume and
+brush count. The incremental mesh itself is not an authoring interface;
+change a named brush rather than post-editing generated triangle IDs.
+
+## What this does not replace
+
+The extractor emits an indexed, smooth-shaded triangle surface. It does not
+generate animation-friendly edge loops, artist retopology, UV seams, texture
+or displacement maps, facial shapes, or sculpt-to-skin weight transfer;
+nor does it import sculpt layers from Blender. A watertight triangle mesh is
+not proof it will deform cleanly. Use Blender or a dedicated pipeline when
+those are core to the assignment. Thin/sub-grid features can disappear or
+split, and closed cavities count as separate boundary components. Recheck
+connectedness and the actual appearance after changing the budget or grid.
+
+For broad carved or weathered relief in the exported geometry (not a
+texture), use `"relief":{"amplitude":0.024,"wavelength":0.19,"seed":7}`.
+Both dimensions are in local meters. Amplitude is a signed-field
+perturbation limit, not a guaranteed displacement along the mesh normal,
+and it may not exceed one quarter of wavelength. Give the bounds extra
+room. Choose wavelength several extraction cells wide or the details may
+alias or wash out on a low triangle cap. An unchanged seed and plan
+rebuild exactly; amplitude zero is the same as no relief.

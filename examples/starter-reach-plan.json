@@ -1,0 +1,12 @@
+{
+  "clip":"hold",
+  "chains":[
+    {
+      "upper":"arm",
+      "lower":"elbow",
+      "end":"hand",
+      "target":[[0,0.54,0.18,0.08]],
+      "pole":[[0,0.12,0.19,0.65]]
+    }
+  ]
+}

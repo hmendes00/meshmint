@@ -1,0 +1,27 @@
+# MeshMint SDK
+
+Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install dependencies.
+
+- README.md: quick start and TypeScript usage
+- docs/CLI.md: exact command syntax
+- docs/RECIPES.md: 3D recipe concepts and named asset edits
+- schema.json and dist/index.d.ts: validation and API
+- examples/NPC-PROFILE.md: reuse a cast style or audit finished sprites from another tool
+- examples/INK-NPC.md: sprite baking and playback
+- examples/LAYERED-ROOM.md and examples/ROOM-HANDOFF.md: room art, cameras, and export
+- examples/LIVE-ROOM.md: package and render the same room live in the browser
+
+- Character revisions and motion/silhouette audits: examples/CHARACTER-WORKFLOW.md
+- examples/ASSET-ASSURANCE.md: continuous contacts, scoped revisions, and shipped sprite parity
+- examples/OUTLINE-DOCTOR.md: visualize and repair an authored extrusion outline before recompiling a character
+- examples/WALK-AUTHOR.md: design side-on walk or run poses, airborne windows and planted boot contacts
+
+- examples/HERO-SCULPT.md: author and compile editable organic sculpt plans
+- examples/COMPLEX-RIG.md: bake constrained 3D articulated clips without replacing unrelated channels
+
+- examples/SCULPT-REVISION.md: patch named brushes and validate protected exported triangles
+- examples/MESH-CLEARANCE.md: check play opening boxes against actual visual triangles before handoff
+
+- examples/KIT-RELEASE.md and examples/ASSET-FIT.md: apply and verify one bounded fit across a modular kit or audit externally edited GLBs using the same profile
+
+- examples/FORM-BUILD.md with RUIN-ARCH.md and CORAL-GROWTH.md: authored structural silhouettes, radial masonry, branching forms, protected part edits, and fused coral without a generated script

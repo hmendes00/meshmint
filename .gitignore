@@ -1,0 +1,8 @@
+node_modules/
+dist/
+examples/output/
+*.zip
+*.log
+.DS_Store
+.env
+.env.*

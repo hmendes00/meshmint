@@ -1,0 +1,8 @@
+{
+  "maxTotalBytes": 180000,
+  "budget": {"triangles":1200,"draws":15},
+  "variants":[
+    {"id":"storm","edits":[{"part":"cape","vertexOffsets":{"0":[-0.08,-0.03,0]}},{"part":"hood","shape":{"shape":"extrude","outline":"M -0.31 0.65 Q -0.4 0.98 -0.18 1.13 Q -0.02 1.23 0.03 1.13 Q 0.22 1.13 0.31 0.86 L 0.15 0.69 Q -0.02 0.61 -0.31 0.65 Z","depth":0.14}}],"style":[{"part":"cape","value":0.6}]},
+    {"id":"winter","edits":[{"part":"cape","vertexOffsets":{"1":[0.12,-0.04,0]}}],"style":[{"part":"cape","color":"#807769"},{"part":"hood","color":"#42494c"}]}
+  ]
+}
