@@ -1,0 +1,15 @@
+{"name":"Harbor Office Cabinet",
+ "palette":{"oak":"#8a6340","oak-dark":"#5e4029","brass":"#c18d51"},
+ "parts":[
+  {"id":"carcass","parts":[
+   {"id":"side-left","shape":"box","size":[0.04,1.2,0.5],"at":[-0.38,0.6,0],"material":"oak"},
+   {"id":"side-right","shape":"box","size":[0.04,1.2,0.5],"at":[0.38,0.6,0],"material":"oak"},
+   {"id":"top","shape":"box","size":[0.8,0.04,0.5],"at":[0,1.18,0],"bevel":0.01,"material":"oak"},
+   {"id":"bottom","shape":"box","size":[0.72,0.04,0.5],"at":[0,0.02,0],"material":"oak"},
+   {"id":"shelf","shape":"box","size":[0.72,0.03,0.44],"at":[0,0.62,0],"material":"oak"},
+   {"id":"back-panel","shape":"box","size":[0.72,1.12,0.02],"at":[0,0.18,-0.24],"material":"oak-dark"}]},
+  {"id":"doors","parts":[
+   {"id":"door-left","shape":"box","size":[0.38,1.12,0.03],"at":[-0.19,0.6,0.265],"bevel":0.008,"material":"oak"},
+   {"id":"door-right","shape":"box","size":[0.38,1.12,0.03],"at":[0.19,0.6,0.265],"bevel":0.008,"material":"oak"},
+   {"id":"knob-left","shape":"sphere","radius":0.025,"at":[-0.04,0.62,0.3],"material":"brass"},
+   {"id":"knob-right","shape":"sphere","radius":0.025,"at":[0.04,0.62,0.3],"material":"brass"}]}]}

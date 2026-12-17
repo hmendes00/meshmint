@@ -1,0 +1,5 @@
+{"set":"Harbor market",
+ "palette":{"weathered-wood":"#7a5a3c","dark-wood":"#4a3424","rope":"#b59a6a","iron":"#3f4245","canvas":"#d8ccb0","sea-paint":"#3f7f8c"},
+ "count":30,
+ "maxTrianglesEach":600,
+ "maxSize":2.0}

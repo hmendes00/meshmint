@@ -35,6 +35,14 @@ recipe defines it, then let collapse handle what is left:
 Each level edits the original recipe on its own, so levels can use different
 edits.
 
+Fewer sides change round parts unevenly around the axis. At `"sides": 4` the
+lantern above keeps its front and side outline (IoU 0.995) but turns square:
+seen at 45° its outline overlap falls to 0.75. Keep `sides` at 6 or more for
+props that players walk around. At `"sides": 6`, with every other rib and the
+front mask dropped, the lantern has 290 triangles and keeps at least 0.89
+overlap from every side. Review an LOD with views around the asset, not one
+front camera.
+
 ## Review the LOD
 
 A large prop can keep a 99% silhouette score and still lose the opening that

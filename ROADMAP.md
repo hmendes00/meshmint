@@ -103,11 +103,14 @@ in an instancing engine, and every audit reads the result.
 
 ### 1.3 Semantic LODs from the recipe (M)
 
-*Status: shipped.* `drop` globs, a single `sides` cap and `bevel: false`.
-The lantern reaches 224 of 444 triangles (`sides: 4`, every other rib
-dropped), and strict `lod-review` passes at 128 px with IoU 0.996, three
-openings and two landmarks fully retained. Possible later step: per-shape
-`sides` caps.
+*Status: shipped, with a caveat.* `drop` globs, a single `sides` cap and
+`bevel: false`. The lantern reaches 224 of 444 triangles (`sides: 4`, every
+other rib dropped), and strict `lod-review` passes from the front at 128 px
+(IoU 0.996, openings and landmarks kept). The benchmark then showed that the
+4-sided version narrows to 0.75 overlap at 45°. Lowering sides is not
+rotation-safe, and a one-camera review does not catch it. A walk-around-safe
+lantern LOD is 290 triangles (65%). Next steps: a `lod-review` orbit mode with
+N views, and per-part `sides` caps so silhouette-critical parts keep more.
 
 *Problem.* Collapsing triangles on low-poly hard-surface art misses targets:
 the lantern loses 2–3% at a requested 50%.
@@ -255,6 +258,14 @@ smooth operations are a later step on top of this.
   runtime stays a thin adapter.
 
 ## Benchmark harness (M, alongside Phase 1)
+
+*Status: shipped in `bench/` (see `bench/README.md`).* Five tasks: doorway
+widening, a 30-prop set, an animation-safe recolor, a walk-around mobile LOD
+and an unspecified back-side defect. Each grader reads the GLB on its own. A
+self-test in `npm test` proves that each task rejects the untouched asset,
+passes a reference and catches a plausible wrong solution. Not yet done:
+recorded agent runs and blind visual review. The first scored run should be
+the baseline for Phase 2.
 
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an

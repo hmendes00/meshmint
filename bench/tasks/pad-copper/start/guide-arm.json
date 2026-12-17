@@ -1,0 +1,156 @@
+{
+ "name": "Guide Arm",
+ "palette": {
+  "teal": "#468f8e",
+  "brass": "#c18d51",
+  "stone": "#49465b"
+ },
+ "parts": [
+  {
+   "id": "base",
+   "parts": [
+    {
+     "id": "column",
+     "shape": "cylinder",
+     "radius": 0.1,
+     "height": 0.4,
+     "material": "stone",
+     "at": [
+      0,
+      -0.2,
+      0
+     ]
+    },
+    {
+     "id": "arm",
+     "parts": [
+      {
+       "id": "upper-cover",
+       "shape": "box",
+       "size": [
+        0.36,
+        0.12,
+        0.12
+       ],
+       "bevel": 0.025,
+       "material": "teal",
+       "at": [
+        0.18,
+        0,
+        0
+       ]
+      },
+      {
+       "id": "elbow",
+       "at": [
+        0.36,
+        0,
+        0
+       ],
+       "parts": [
+        {
+         "id": "lower-cover",
+         "shape": "box",
+         "size": [
+          0.36,
+          0.09,
+          0.09
+         ],
+         "bevel": 0.02,
+         "material": "teal",
+         "at": [
+          0.18,
+          0,
+          0
+         ]
+        },
+        {
+         "id": "hand",
+         "at": [
+          0.36,
+          0,
+          0
+         ],
+         "parts": [
+          {
+           "id": "pad",
+           "shape": "sphere",
+           "radius": 0.065,
+           "material": "brass"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "button",
+   "shape": "sphere",
+   "radius": 0.07,
+   "material": "brass",
+   "at": [
+    0.54,
+    0.18,
+    0.08
+   ]
+  }
+ ],
+ "clips": [
+  {
+   "name": "hold",
+   "duration": 1,
+   "tracks": [
+    {
+     "node": "base",
+     "move": [
+      [
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       1,
+       0.07,
+       0,
+       0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "reach",
+   "duration": 1.2,
+   "loop": true,
+   "tracks": [
+    {
+     "node": "elbow",
+     "turn": [
+      [
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0.6,
+       0,
+       0,
+       -35
+      ],
+      [
+       1.2,
+       0,
+       0,
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{"name":"Dock Wall Door Module",
+ "palette":{"plaster":"#b9ab93","timber":"#6b4a2f"},
+ "parts":[
+  {"id":"pillar-left","shape":"box","size":[0.75,2.6,0.24],"at":[-0.825,1.3,0],"material":"plaster"},
+  {"id":"pillar-right","shape":"box","size":[0.75,2.6,0.24],"at":[0.825,1.3,0],"material":"plaster"},
+  {"id":"lintel","shape":"box","size":[0.9,0.5,0.24],"at":[0,2.35,0],"material":"plaster"},
+  {"id":"door-frame","parts":[
+   {"id":"jamb-left","shape":"box","size":[0.06,2.1,0.3],"at":[-0.42,1.05,0],"material":"timber"},
+   {"id":"jamb-right","shape":"box","size":[0.06,2.1,0.3],"at":[0.42,1.05,0],"material":"timber"},
+   {"id":"head","shape":"box","size":[0.9,0.06,0.3],"at":[0,2.07,0],"material":"timber"}]},
+  {"id":"col-left","collider":{"box":[0.75,2.6,0.24]},"at":[-0.825,1.3,0]},
+  {"id":"col-right","collider":{"box":[0.75,2.6,0.24]},"at":[0.825,1.3,0]},
+  {"id":"col-lintel","collider":{"box":[0.9,0.5,0.24]},"at":[0,2.35,0]},
+  {"id":"snap-left","socket":"wall-snap","at":[-1.2,0,0]},
+  {"id":"snap-right","socket":"wall-snap","at":[1.2,0,0]}]}
