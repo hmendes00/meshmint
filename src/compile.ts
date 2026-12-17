@@ -6,7 +6,7 @@ import {clipsOf,type Clip} from './animation.js';
 import type {SolidKernel} from './solid.js';
 import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report} from './types.js';
 import {GeometryError,bounds,cross,dot,minus,mul,plus,quat,rotate,times,triangles,unit,zero} from './geometry.js';
-export type Mesh={ positions:Float32Array; normals:Float32Array; colors?:Float32Array; uvs?:Float32Array; compactUV?:true; uvs2?:Float32Array; tangents?:Float32Array; jointIndices?:Uint8Array; jointWeights?:Float32Array; compactWeights?:true; smooth?:boolean; indices:Uint16Array|Uint32Array; material:number; name:string; topology?:FaceTopology; triangleMaterials?:Uint16Array };
+export type Mesh={ positions:Float32Array; normals:Float32Array; colors?:Float32Array; uvs?:Float32Array; compactUV?:true; uvs2?:Float32Array; tangents?:Float32Array; jointIndices?:Uint8Array; jointWeights?:Float32Array; compactWeights?:true; smooth?:boolean; surface?:'open'; indices:Uint16Array|Uint32Array; material:number; name:string; topology?:FaceTopology; triangleMaterials?:Uint16Array };
 export type Mat={name:string;color:string;roughness:number;metallic:number;texture?:number;uvTile?:number;normal?:number;normalScale?:number;orm?:number;occlusionStrength?:number;emissive?:string;emissiveMap?:number;alphaMode?:'OPAQUE'|'MASK'|'BLEND';alphaCutoff?:number;opacity?:number;doubleSided?:boolean};
 export type Node={name:string; exportName?:string; translation:V3; rotation:Q; scale:V3; mesh?:number; skin?:number; children:number[]; extras?:object; gpuInstances?:GpuInstance[]};
 export type Instance={id:string;mesh:number;world:(v:V3)=>V3};
@@ -54,7 +54,7 @@ function surfaceRules(raw:unknown,path:string):Readonly<Record<string,FaceSurfac
  }
  return Object.fromEntries(Object.entries(out).sort(([a],[b])=>a<b?-1:a>b?1:0));
 }
-const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],solid:['operation','operands'],mesh:['vertices','faces','faceOps']};
+const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],solid:['operation','operands'],mesh:['vertices','faces','faceOps','surface']};
 function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth=0,tally={nodes:0}):Part{
  if(++tally.nodes>256)error('LIMIT',p,'A solid assembly can contain at most 256 operand nodes.');
  const f={id,material};
@@ -72,14 +72,15 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
   return {...f,shape:'box',size:vec(x.size,p+'.size',.0001),...bevel,...(faceOps.length?{faceOps}:{})};
  }
  if(x.shape==='mesh'){
-  const vertices=arr(x.vertices,p+'.vertices',4,4096).map((v,i)=>vec(v,p+'.vertices.'+i));
-  const used=new Set<number>(),faces=arr(x.faces,p+'.faces',4,2048).map((v,i)=>{
+  const surface=x.surface===undefined||x.surface==='closed'?undefined:x.surface==='open'?'open' as const:error('MESH_SURFACE',p+'.surface','Choose "closed" (default: a watertight shell with positive volume) or "open" (cards, leaves, banners, decals).');
+  const vertices=arr(x.vertices,p+'.vertices',surface?3:4,4096).map((v,i)=>vec(v,p+'.vertices.'+i));
+  const used=new Set<number>(),faces=arr(x.faces,p+'.faces',surface?1:4,2048).map((v,i)=>{
    const q=p+'.faces.'+i,face=obj(v,q);keys(face,['id','vertices'],q);
    const indices=arr(face.vertices,q+'.vertices',3,128).map((v,j)=>int(v,q+'.vertices.'+j,0,vertices.length-1));indices.forEach(k=>used.add(k));
    return {id:name(face.id,q+'.id'),vertices:indices};
   });
   if(used.size!==vertices.length)error('FACE',p+'.vertices','Remove unused vertices from the editable mesh.');
-  return {...f,shape:'mesh',vertices,faces,faceOps:parseEdits()};
+  return {...f,shape:'mesh',vertices,faces,faceOps:parseEdits(),...(surface?{surface}:{})};
  }
  const sides=x.sides===undefined?12:int(x.sides,p+'.sides',3,48);
  if(x.shape==='cylinder')return {...f,shape:'cylinder',radius:positive(x.radius,p+'.radius'),height:positive(x.height,p+'.height'),sides,...(x.topRadius!==undefined?{topRadius:num(x.topRadius,p+'.topRadius',0)}:{})};
@@ -100,6 +101,7 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
    const kind=typeof o.shape==='string'&&Object.hasOwn(table,o.shape)?o.shape:error('SHAPE',path+'.shape','Specify a supported operand shape.');
    keys(o,['shape','at','rotate','scale',...table[kind]],path);
    const {id:_,material:__,...a}=shape(o,path,id,material,depth+1,tally);
+   if(a.shape==='mesh'&&a.surface==='open')error('OPEN_OPERAND',path+'.surface','Boolean operands must be closed solids; an open sheet has no inside to add or cut. Remove surface "open", or place the sheet as its own part beside the solid.');
    return {...a,...(o.at!==undefined?{at:vec(o.at,path+'.at')}:{}),...(o.rotate!==undefined?{rotate:vec(o.rotate,path+'.rotate')}:{}),...(o.scale!==undefined?{scale:vec(o.scale,path+'.scale',.001,100)}:{})};
   });
   return {...f,shape:'solid',operation,operands};
@@ -155,7 +157,7 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
   }else faces=triangles(p,kernel);
  }catch(e){
   const field=e instanceof GeometryError?e.field:'outline',message=e instanceof Error?e.message:'Invalid geometry.';
-  return error(field==='bevel'?'BEVEL':'GEOMETRY',path+'.'+field,
+  return error(e instanceof GeometryError&&e.code?e.code:field==='bevel'?'BEVEL':'GEOMETRY',path+'.'+field,
    p.shape==='extrude'||(p.shape==='solid'&&/\.(?:outline|holes)(?:\.|$)/.test(field))?`Part ${JSON.stringify(p.id)}: ${message}`:message);
  }
  const selectors=Object.entries(p.surfaces??{}).sort(([a],[b])=>(a.includes('*')?-1:0)-(b.includes('*')?-1:0)||a.length-b.length||(a<b?-1:1));
@@ -233,7 +235,7 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
    }
  }
  const first=paint[0].index,many=paint.some(a=>a.index!==first);
- return {name:p.id,...(topology?{topology}:{}),positions:new Float32Array(pos),normals:new Float32Array(norm),...(p.shade==='smooth'?{smooth:true}:{}),...(uv.length?{uvs:new Float32Array(uv)}:{}),...(tanIndices.length?{tangents:tangentData(pos,uv,norm,tanIndices)}:{}),indices:vertex.size>65535?new Uint32Array(idx):new Uint16Array(idx),material:first,...(many?{triangleMaterials:Uint16Array.from(paint.map(a=>a.index))}:{})};
+ return {name:p.id,...(topology?{topology}:{}),...(topology?.surface?{surface:topology.surface}:{}),positions:new Float32Array(pos),normals:new Float32Array(norm),...(p.shade==='smooth'?{smooth:true}:{}),...(uv.length?{uvs:new Float32Array(uv)}:{}),...(tanIndices.length?{tangents:tangentData(pos,uv,norm,tanIndices)}:{}),indices:vertex.size>65535?new Uint32Array(idx):new Uint16Array(idx),material:first,...(many?{triangleMaterials:Uint16Array.from(paint.map(a=>a.index))}:{})};
 }
 export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
  const r=obj(input,'$');keys(r,['name','palette','parts','ground','budget','components','images','clips','rigs','lights'],'$');
@@ -424,6 +426,7 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    const corners:V3[]=[];for(const a of [-1,1])for(const b of [-1,1])for(const c of [-1,1])corners.push(v.world(mul(v.size,[a/2,b/2,c/2])));
    return {id:v.id,size:v.size,corners,bounds:bounds(corners)};
  })};
+ const openParts=instances.filter(o=>meshes[o.mesh].surface).length;if(openParts)report.openParts=openParts;
  const sceneLights=lights.map(l=>({...l,at:plus(l.at,shift)}));
  if(sceneLights.length)report.lights=sceneLights;
  return {recipe:input,nodes,roots,meshes,materials:finalMaterials,images:finalImages,

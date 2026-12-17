@@ -73,7 +73,7 @@ export function polygon(input:readonly V2[],source=input.map((_,i)=>i)){
  ears.push([ix[0],ix[1],ix[2]]);return {p,ears,source};
 }
 export class GeometryError extends Error{
- constructor(public field:string,message:string){super(message)}
+ constructor(public field:string,message:string,public code?:string){super(message)}
 }
 type Axis=0|1|2;
 const axes=[0,1,2] as const;

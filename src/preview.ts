@@ -30,14 +30,15 @@ export function render(s:Compiled,view:View='iso',width=640,frame?:Pick<Bounds,'
    }
   }
   for(let j=0;j<m.positions.length;j+=3){const v=o.world([m.positions[j],m.positions[j+1],m.positions[j+2]]),q=project(v);world.push(v);uv.push(q);xl=Math.min(xl,q[0]);xh=Math.max(xh,q[0]);yl=Math.min(yl,q[1]);yh=Math.max(yh,q[1])}
-  for(let j=0;j<m.indices.length;j+=3){const color=s.materials[m.triangleMaterials?.[j/3]??m.material].color;const [a,b,c]=[m.indices[j],m.indices[j+1],m.indices[j+2]],n=unit(cross(minus(world[b],world[a]),minus(world[c],world[a])));
-   if(dot(n,dir)<=.00001)continue;const points=[uv[a],uv[b],uv[c]];
+  for(let j=0;j<m.indices.length;j+=3){const mat=s.materials[m.triangleMaterials?.[j/3]??m.material],color=mat.color;const [a,b,c]=[m.indices[j],m.indices[j+1],m.indices[j+2]];let n=unit(cross(minus(world[b],world[a]),minus(world[c],world[a])));
+   // Back of a double-sided open sheet: draw it flat-lit with the flipped normal, as a glTF viewer would.
+   const back=dot(n,dir)<=.00001;if(back&&!(m.surface&&mat.doubleSided))continue;if(back)n=times(n,-1);const points=[uv[a],uv[b],uv[c]];
    if(m.colors){
     const factor=hexToLinear(color);
     const tint=[a,b,c].map(i=>factor.map((v,k)=>v*m.colors![i*3+k]) as unknown as V3);
     const shade=.61+Math.max(0,dot(n,light))*.39;
-    triangles.push({points,color,tint,lighting:lit.length?[lit[a],lit[b],lit[c]]:[shade,shade,shade]});
-   }else triangles.push(lit.length?{points,color,lighting:[lit[a],lit[b],lit[c]]}:{points,color:rgb(color,.61+Math.max(0,dot(n,light))*.39)});
+    triangles.push({points,color,tint,lighting:lit.length&&!back?[lit[a],lit[b],lit[c]]:[shade,shade,shade]});
+   }else triangles.push(lit.length&&!back?{points,color,lighting:[lit[a],lit[b],lit[c]]}:{points,color:rgb(color,.61+Math.max(0,dot(n,light))*.39)});
   }
  }
  const w=width,h=Math.round(width*.76),k=Math.min((w*.81)/Math.max(xh-xl,.00001),(h*.74)/Math.max(yh-yl,.00001));

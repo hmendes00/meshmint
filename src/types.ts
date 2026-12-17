@@ -14,7 +14,8 @@ export type FaceSurface = string | {material?:string;uv?:UVOptions};
 export type FaceSurfacePatch = string | {material?:string|null;uv?:UVOptions|null} | null;
 export type FaceInfo = {id:string;fingerprint:string;normal:V3;bounds:Bounds;area:number;vertices:number;triangles:number;triangleStart:number;finish?:{material:string;uv?:UVOptions}};
 export type FacePatch = {part:string; component?:string; put?:readonly (Pick<FaceEdit,'id'>&Partial<Omit<FaceEdit,'id'>>)[]; remove?:readonly string[];surfaces?:Readonly<Record<string,FaceSurfacePatch>>};
-export type FaceTopology = {vertices:number;edges:number;faces:FaceInfo[]};
+/** surface and boundaryEdges appear only on open meshes; closed topology keeps its original shape. */
+export type FaceTopology = {vertices:number;edges:number;surface?:'open';boundaryEdges?:number;faces:FaceInfo[]};
 export type OutlineLoop=readonly V2[]|string;
 export type Shape =
   | { shape:'box'; size:V3; bevel?:number; faceOps?:readonly FaceEdit[] }
@@ -23,7 +24,8 @@ export type Shape =
   | { shape:'extrude'; outline:OutlineLoop; holes?: readonly OutlineLoop[]; depth:number; bevel?:number; curveTolerance?:number }
   | { shape:'lathe'; profile:readonly V2[]; sides?:number }
   | { shape:'tube'; path:readonly V3[]; radius:number; innerRadius?:number; sides?:number; steps?:number }
-  | { shape:'mesh'; vertices:readonly V3[]; faces:readonly MeshFace[]; faceOps?:readonly FaceEdit[] }
+  /** surface "open" allows boundary edges (cards, leaves, banners); "closed" (default) needs a positive-volume shell. */
+  | { shape:'mesh'; vertices:readonly V3[]; faces:readonly MeshFace[]; faceOps?:readonly FaceEdit[]; surface?:'closed'|'open' }
   | { shape:'solid'; operation:BooleanOp; operands:readonly SolidOperand[] };
 export type UVOptions = {
   mode?:'auto'|'xy'|'xz'|'yz'|'cylindrical'|'face';
@@ -89,6 +91,8 @@ export type Report = {
   /** Present when the GLB was exported with instancing:'auto'. */
   instancing?:{groups:number;instancedNodes:number;drawCallsSaved:number};
   parts:{id:string; triangles:number; bounds:Bounds; topology?:FaceTopology}[]; diagnostics:Diagnostic[];
+  /** Part instances built with surface "open". Absent when every part is closed. */
+  openParts?:number;
   sockets:SocketFrame[]; colliders:ColliderFrame[];
   lights?:readonly PointLightRecipe[];
   animations:{name:string;duration:number;loop:boolean;channels:number;keys:number;targets:string[]}[];

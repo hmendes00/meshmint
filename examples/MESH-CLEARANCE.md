@@ -36,9 +36,13 @@ engine test too.
 - A zone that no triangle touches can still be buried inside solid art.
   Each zone also reports the `windingNumber` of the exported surface at its
   center and `enclosed: true` when no triangle touches it and that center is
-  inside the art; an enclosed zone fails the check. This is a containment
-  test of the zone center against the visible surface, not a swept or
-  capsule test. For a doorway, span from outside the asset to outside the
-  other side. For actual
+  inside the art; an enclosed zone fails the check. Meshes built with
+  `surface: "open"` (cards, foliage) still count as hits but add nothing to
+  the winding number, because a card has no inside. The result then lists
+  `openTriangles` and an `open-surface-containment` entry in `unchecked`.
+  Open sheets in GLBs from other tools are not flagged and still count.
+  This is a containment test of the zone center against the visible
+  surface, not a swept or capsule test. For a doorway, span from outside
+  the asset to outside the other side. For actual
   collision boxes see [route clearance](ROUTE-CLEARANCE.md). For shipping,
   also check with the game’s real collider and controller.

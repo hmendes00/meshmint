@@ -15,7 +15,7 @@ MeshMint exports standard GLB from editable JSON recipes or typed objects. Run `
 | `lathe` | bottom-to-top `profile` as [radius,Y], `sides` |
 | `tube` | `path`, `radius`, optional `innerRadius`, `sides`, `steps` |
 | `solid` | `operation` of union, subtract or intersection, plus `operands` |
-| `mesh` | `vertices` and named `faces` for authored topology |
+| `mesh` | `vertices` and named `faces` for authored topology; `surface:"open"` for cards and foliage |
 | Group (no shape field) | `id`, `parts`, optional `pivot` and `mirror` |
 
 Example detail with a curved silhouette:
@@ -26,6 +26,15 @@ Example detail with a curved silhouette:
 ```
 
 Use absolute M/L/Q/C/Z, one closed path per string (or a point array), up to 512 flattened points per contour. Pass separate hole contours. Use `curveTolerance` in local units (default 0.002), not screen pixels. `ground:true` moves the whole asset to Y=0 and centers X/Z; leave it off for prescribed origins. Group `pivot:[x,y,z]` offsets the rotation and scale anchor without redoing neutral child offsets. Omit optional transforms, rather than setting them to null.
+
+Authored `mesh` parts are closed by default: every edge joins two faces with opposite winding, and the shell must enclose positive volume. Leaves, hair and grass cards, banners and decals are open, so set `surface:"open"` on them. An open mesh needs 3 vertices and 1 face at least. Faces still wind counterclockwise seen from the front. An edge shared by two faces must run in opposite directions in them (`OPEN_WINDING`), and an edge may join at most two faces (`OPEN_EDGE`). Edges used by one face form the border. The report marks the part with `topology.surface:"open"` and `topology.boundaryEdges`, and counts open parts in `openParts`. Open meshes cannot be `solid` operands (`OPEN_OPERAND`) and cannot take a recess, a negative `extrude` (`OPEN_RECESS`). Insets and positive extrusions work. The back of a card is culled unless its palette material sets `doubleSided:true`. Give cards their own material instead of making a finish shared with closed parts double-sided. `mesh-clearance` still reports hits on open cards, but they never count as enclosing a zone.
+
+```json
+{"palette":{"leaf":{"color":"#5f9a4a","doubleSided":true}},
+ "parts":[{"id":"leaf","shape":"mesh","surface":"open","material":"leaf",
+  "vertices":[[-0.5,0,0],[0.5,0,0],[0.5,1.4,0],[-0.5,1.4,0]],
+  "faces":[{"id":"card","vertices":[0,1,2,3]}]}]}
+```
 
 ## Materials, budgets, and component kits
 

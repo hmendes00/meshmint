@@ -137,6 +137,13 @@ its openings, and the docs show recipe edits first and triangle collapse second.
 
 ### 1.4 Open surfaces for cards and foliage (S–M)
 
+*Status: shipped.* `surface: "open"` on mesh parts. Shared edges must wind
+consistently and join at most two faces. Open sheets are rejected as boolean
+operands and as recess targets. They are reported as `openParts` and
+`topology.boundaryEdges`, batch only with other open sheets, and add nothing
+to mesh-clearance containment. Palette `doubleSided` already existed.
+Example GLBs are unchanged.
+
 *Problem.* Authored `mesh` parts must be closed with positive volume
 (`src/editing.ts`, `closed()`). Leaves, hair cards, banners and decals are
 open by nature.

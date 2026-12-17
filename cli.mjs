@@ -522,7 +522,7 @@ try{
   if(!p?.topology)throw Error('No named topology for part '+id+'. Use a box without bevel or shape mesh.');
   const faces=face?p.topology.faces.filter(f=>f.id===face):p.topology.faces.map(({id,normal,area,fingerprint,finish})=>({id,normal,area,fingerprint,material:finish?.material}));
   if(!faces.length)throw Error('Unknown face '+face+'. Omit face ID to list available faces.');
-  console.log(JSON.stringify({ok:true,part:id,faces}));
+  console.log(JSON.stringify({ok:true,part:id,...(p.topology.surface?{surface:p.topology.surface,boundaryEdges:p.topology.boundaryEdges}:{}),faces}));
  }
  else if(rest[0]==='patch'&&rest.length===4){
   const [,file,change,out]=rest,recipe=await json(file),patch=await json(change),edited=applyFacePatch(recipe,patch);

@@ -35,11 +35,11 @@ export function makeGLB(s:Compiled):Uint8Array{
    }
    const primitive=(material:number,indices:Uint16Array|Uint32Array)=>({attributes:{...attributes,...(tangent!==undefined&&s.materials[material].normal!==undefined?{TANGENT:tangent}:{})},indices:put(indices,'SCALAR',34963),material});
    const primitives=slots.size?[...slots].map(([mat,bin])=>primitive(mat,m.indices instanceof Uint32Array?new Uint32Array(bin.values):new Uint16Array(bin.values))):[primitive(m.material,m.indices)];
-   return {name:m.name,...(m.topology?{extras:{meshmint:{
+   return {name:m.name,...(m.topology||m.surface?{extras:{meshmint:{...(m.topology?{
     faceIds:m.topology.faces.map(f=>f.id),
     faceTriangles:m.topology.faces.map(f=>[f.triangleStart,f.triangles]),
     facePrimitiveTriangles:m.topology.faces.map(f=>[group[f.triangleStart],slots.size?relative[f.triangleStart]:f.triangleStart,f.triangles])
-   }}}:{}),primitives};
+   }:{}),...(m.surface?{surface:m.surface}:{})}}}:{}),primitives};
  });
  const lin=(x:number)=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
  const rgb=(color:string)=>color.slice(1).match(/../g)!.map(x=>lin(parseInt(x,16)/255));

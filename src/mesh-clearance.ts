@@ -9,7 +9,7 @@ type Accessor={componentType:number;count:number;type:string;bufferView:number;b
 type Primitive={mode?:number;indices?:number;attributes?:{POSITION?:number};targets?:unknown[];extensions?:Record<string,unknown>};
 type Node={name?:string;mesh?:number;children?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;matrix?:Mat;skin?:number;weights?:number[];
  extensions?:{EXT_mesh_gpu_instancing?:{attributes?:{TRANSLATION?:number;ROTATION?:number;SCALE?:number}}}};
-type Document={scene?:number;scenes?:{nodes?:number[]}[];nodes?:Node[];meshes?:{primitives:Primitive[];weights?:number[]}[];
+type Document={scene?:number;scenes?:{nodes?:number[]}[];nodes?:Node[];meshes?:{primitives:Primitive[];weights?:number[];extras?:{meshmint?:{surface?:unknown}}}[];
  buffers?:{byteLength:number;uri?:string}[];bufferViews?:{buffer:number;byteOffset?:number;byteLength:number;byteStride?:number}[];
  accessors?:Accessor[];animations?:unknown[];extensionsRequired?:string[]};
 type Triangle=readonly [V3,V3,V3];
@@ -92,7 +92,7 @@ function triangleStream(bytes:Uint8Array){
  };
  const scene=g.scenes?.[g.scene??0],done=new Set<number>();
  if(!scene||!Array.isArray(scene.nodes))return fail('$asset.scenes','No active scene.');
- const primitives:{node:string;primitive:number;positions:V3[];index?:ReturnType<typeof accessor>;world:Mat;count:number}[]=[];
+ const primitives:{node:string;primitive:number;positions:V3[];index?:ReturnType<typeof accessor>;world:Mat;count:number;open:boolean}[]=[];
  const frames:{name:string;world:Mat}[]=[];
  let count=0;
  const stack=scene.nodes.map(id=>({id,world:identity as Mat}));
@@ -114,11 +114,11 @@ function triangleStream(bytes:Uint8Array){
    const rows=points(pos),ind=p.indices===undefined?undefined:accessor(p.indices,false),num=(ind?.count??rows.length)/3;
    count+=num;
    if(!Number.isInteger(num)||count>300000)return fail('$asset.meshes','Use at most 300,000 complete triangles in the active scene.');
-   primitives.push({node:n.name??'node-'+id,primitive:i,positions:rows,index:ind,world,count:num});
+   primitives.push({node:n.name??'node-'+id,primitive:i,positions:rows,index:ind,world,count:num,open:mesh.extras?.meshmint?.surface==='open'});
   });
  }
  if(!count)return fail('$asset.meshes','The active scene contains no triangles.');
- const run=(f:(tri:Triangle,node:string,primitive:number,index:number)=>void)=>{
+ const run=(f:(tri:Triangle,node:string,primitive:number,index:number,open:boolean)=>void)=>{
   for(const p of primitives){
    const m=p.world;
    const at=(ri:number):V3=>{
@@ -129,7 +129,7 @@ function triangleStream(bytes:Uint8Array){
     if(!out.every(x=>finite(x)))return fail('$asset.meshes','World triangle coordinates too large.');
     return out;
    };
-   for(let i=0;i<p.count;i++)f([at(i*3),at(i*3+1),at(i*3+2)],p.node,p.primitive,i);
+   for(let i=0;i<p.count;i++)f([at(i*3),at(i*3+1),at(i*3+2)],p.node,p.primitive,i,p.open);
   }
  };
  return {count,run,frames};
@@ -175,6 +175,9 @@ function solidAngle(t:Triangle,p:V3){
  * A zone no triangle touches is either clear or wholly inside solid art, so each
  * zone's center is also classified with the generalized winding number of the
  * exported surface (tolerant of small gaps in non-watertight art).
+ * Meshes MeshMint exported with surface "open" (extras.meshmint.surface) still
+ * count as overlap hits but add nothing to the winding number: a card has no
+ * inside. Open sheets from other tools are not flagged and still count.
  */
 export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
  if(!plain(plan)||Object.keys(plan).some(x=>x!=='zones')||!Array.isArray(plan.zones)||plan.zones.length<1||plan.zones.length>64)
@@ -192,11 +195,12 @@ export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
  });
  const soup=triangleStream(bytes);
  if(zones.length*soup.count>3_000_000)return fail('$zones','At most three million triangle/zone pairs per run.');
- let degenerate=0;
- soup.run((t,node,primitive,triangle)=>{
+ let degenerate=0,open=0;
+ soup.run((t,node,primitive,triangle,sheet)=>{
   const n=cross(minus(t[1],t[0]),minus(t[2],t[0]));if(n.every(x=>x===0)){degenerate++;return;}
+  if(sheet)open++;
   for(const z of zones){
-   z.angle+=solidAngle(t,z.mid);
+   if(!sheet)z.angle+=solidAngle(t,z.mid);
    if(hit(t,z.min,z.max,z.mid,z.half)){z.count++;z.first??={node,primitive,triangle,vertices:t};}
   }
  });
@@ -206,5 +210,7 @@ export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
  });
  return {...outcome({ok:results.every(z=>z.hitTriangles===0&&!z.enclosed),checked:['surface-overlap','center-containment'],
   unchecked:[{area:'swept-motion',reason:'Zones are static boxes; a moving body or capsule was not traced.',enable:'route-clearance'},
-   {area:'colliders',reason:'Exported collision boxes were not read; only visible triangles were.',enable:'route-clearance'}]}),format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,zones:results};
+   {area:'colliders',reason:'Exported collision boxes were not read; only visible triangles were.',enable:'route-clearance'},
+   ...(open?[{area:'open-surface-containment',reason:open+' triangles from open surfaces (cards, foliage) were tested for overlap but do not enclose anything, so they add nothing to center containment.'}]:[])]}),
+  format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,...(open?{openTriangles:open}:{}),zones:results};
 }

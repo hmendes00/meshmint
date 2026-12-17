@@ -3087,8 +3087,9 @@
                 "minItems": 3,
                 "maxItems": 3
               },
-              "minItems": 4,
-              "maxItems": 4096
+              "minItems": 3,
+              "maxItems": 4096,
+              "description": "Closed meshes need at least 4 vertices; open surfaces need 3."
             },
             "faces": {
               "type": "array",
@@ -3116,8 +3117,9 @@
                 ],
                 "additionalProperties": false
               },
-              "minItems": 4,
-              "maxItems": 2048
+              "minItems": 1,
+              "maxItems": 2048,
+              "description": "Closed meshes need at least 4 faces; open surfaces need 1."
             },
             "faceOps": {
               "type": "array",
@@ -3152,6 +3154,14 @@
               },
               "minItems": 0,
               "maxItems": 64
+            },
+            "surface": {
+              "enum": [
+                "closed",
+                "open"
+              ],
+              "default": "closed",
+              "description": "closed: a watertight shell with positive volume. open: cards, leaves, banners and decals with boundary edges; shared edges still need opposite winding and join at most two faces. Open meshes cannot be solid operands. Use a doubleSided palette material to show the back."
             },
             "surfaces": {
               "type": "object",
@@ -4246,6 +4256,10 @@
               },
               "minItems": 0,
               "maxItems": 64
+            },
+            "surface": {
+              "const": "closed",
+              "description": "Boolean operands must be closed. Open surfaces are rejected with OPEN_OPERAND."
             }
           },
           "required": [
@@ -4349,7 +4363,8 @@
                 "maximum": 1
               },
               "doubleSided": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Render both sides of each face. Use on materials for open cards and foliage; closed parts do not need it."
               }
             },
             "required": [

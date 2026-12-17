@@ -6,7 +6,7 @@ type Poly = Extract<Shape,{shape:'mesh'}>;
 type Loop = {id:string;loop:number[]};
 type Plane = {p:V3[];q:V2[];axis:V3;side:V3;normal:V3;ears:[number,number,number][]};
 const eps=1e-8;
-const fail=(field:string,msg:string):never=>{throw new GeometryError(field,msg)};
+const fail=(field:string,msg:string,code?:string):never=>{throw new GeometryError(field,msg,code)};
 const ed=(a:number,b:number)=>a<b?a+':'+b:b+':'+a;
 
 function boxSeed([w,h,d]:V3):{vertices:V3[];faces:Loop[]}{
@@ -34,15 +34,30 @@ const tris=(p:Plane):Triangle[]=>p.ears.map(([i,j,k])=>[p.p[i],p.p[j],p.p[k]]);
 function sphereVolume(triangles:Triangle[],origin:V3){
  return triangles.reduce((sum,[a,b,c])=>sum+dot(minus(a,origin),cross(minus(b,origin),minus(c,origin)))/6,0);
 }
-function closed(faces:Loop[],kin:Plane[],loc:string):number{
+function edgeUses(faces:Loop[]){
  const all=new Map<string,{a:number;b:number;face:number}[]>();
  faces.forEach((f,i)=>f.loop.forEach((a,j)=>{
   const b=f.loop[(j+1)%f.loop.length],key=ed(a,b),links=all.get(key)??[];
   links.push({a,b,face:i});all.set(key,links);
  }));
+ return all;
+}
+// Open sheets (cards, leaves, banners): no volume, but shared edges still need opposite winding.
+function sheet(faces:Loop[],loc:string):{edges:number;boundary:number}{
+ const all=edgeUses(faces);let boundary=0;
+ for(const [e,v] of all){
+  const at=loc==='faces'?'faces.'+v.at(-1)!.face+'.vertices':loc,ids=v.map(x=>faces[x.face].id);
+  if(v.length>2)fail(at,'Edge '+e+' is shared by '+v.length+' faces ('+ids.join(', ')+'). An open surface edge joins at most two faces. Move the extra faces to another part or give them their own vertices.','OPEN_EDGE');
+  if(v.length===2&&v[0].a===v[1].a)fail(at,'Faces '+ids[0]+' and '+ids[1]+' run edge '+e+' in the same direction. Reverse the vertex order of one face so neighbours wind the same way.','OPEN_WINDING');
+  if(v.length===1)boundary++;
+ }
+ return {edges:all.size,boundary};
+}
+function closed(faces:Loop[],kin:Plane[],loc:string):number{
+ const all=edgeUses(faces);
  const adjacent=Array.from({length:faces.length},()=>[] as number[]);
  for(const [e,v] of all){
-  if(v.length!==2||v[0].a!==v[1].b||v[0].b!==v[1].a)fail(loc,'Edge '+e+' needs two faces with opposite winding. Close the shell or reverse one face.');
+  if(v.length!==2||v[0].a!==v[1].b||v[0].b!==v[1].a)fail(loc,'Edge '+e+' needs two faces with opposite winding. Close the shell or reverse one face.'+(v.length===1?' For a card, leaf or banner, set surface "open".':''));
   adjacent[v[0].face].push(v[1].face);adjacent[v[1].face].push(v[0].face);
  }
  const seen=new Set<number>();
@@ -77,6 +92,7 @@ function chart(plane:Plane):ChartFrame{
 export function buildEditable(shape:Box|Poly):{triangles:Triangle[];topology:FaceTopology;frames:ChartFrame[]}{
  const seed=shape.shape==='box'?boxSeed(shape.size):{vertices:[...shape.vertices],faces:shape.faces.map(f=>({id:f.id,loop:[...f.vertices]}))};
  const {vertices,faces}=seed,ids=new Set<string>(),ops=new Set<string>();
+ const open=shape.shape==='mesh'&&shape.surface==='open',check=(planes:Plane[],loc:string)=>open?sheet(faces,loc):{edges:closed(faces,planes,loc),boundary:0};
  for(let i=0;i<faces.length;i++){
   const f=faces[i],p='faces.'+i;
   if(ids.has(f.id))fail(p+'.id','Duplicate face ID '+f.id+'.');
@@ -85,7 +101,7 @@ export function buildEditable(shape:Box|Poly):{triangles:Triangle[];topology:Fac
  }
  const loc=shape.shape==='box'?'faceOps':'faces';
  let planes=faces.map((f,i)=>toPlane(vertices,f,loc+(shape.shape==='mesh'?'.'+i+'.vertices':'')));
- let edges=closed(faces,planes,loc);
+ let {edges,boundary}=check(planes,loc);
  for(let ei=0;ei<(shape.faceOps?.length??0);ei++){
   const edit:FaceEdit=shape.faceOps![ei],path='faceOps.'+ei;
   if(ops.has(edit.id))fail(path+'.id','Edit IDs must be unique.');ops.add(edit.id);
@@ -93,6 +109,7 @@ export function buildEditable(shape:Box|Poly):{triangles:Triangle[];topology:Fac
   if(index<0)fail(path+'.face','Unknown face '+edit.face+'. Try: '+faces.slice(0,9).map(f=>f.id).join(', ')+'.');
   const target=faces[index],plane=planes[index],distance=edit.extrude??0,inset=edit.inset??0;
   if(!inset&&!distance)fail(path,'Set a nonzero inset or extrusion.');
+  if(distance<0&&open)fail(path+'.extrude','An open surface has no inside to recess into. Use a positive extrude, an inset, or surface "closed".','OPEN_RECESS');
   if(distance<0&&inset===0)fail(path+'.inset','Recesses need a positive inset so the pocket does not cross the outer rim.');
   const ring=(p:V3[])=>p.map(v=>vertices.push(v)-1);
   let near=target.loop;
@@ -125,8 +142,8 @@ export function buildEditable(shape:Box|Poly):{triangles:Triangle[];topology:Fac
   faces[index]={id:target.id,loop:cap};
   faces.push(...additions);
   if(faces.length>2048||vertices.length>4096)fail(path,'Editable geometry exceeds the face or vertex limit.');
-  planes=faces.map(f=>toPlane(vertices,f,path));edges=closed(faces,planes,path);
+  planes=faces.map(f=>toPlane(vertices,f,path));({edges,boundary}=check(planes,path));
  }
  let start=0;const report=faces.map((f,i)=>{const info=faceInfo(f,planes[i],start);start+=info.triangles;return info});
- return {triangles:planes.flatMap(tris),frames:planes.map(chart),topology:{vertices:vertices.length,edges,faces:report}};
+ return {triangles:planes.flatMap(tris),frames:planes.map(chart),topology:{vertices:vertices.length,edges,...(open?{surface:'open' as const,boundaryEdges:boundary}:{}),faces:report}};
 }

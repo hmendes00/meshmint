@@ -55,7 +55,8 @@ function metrics(nodes:readonly Node[],meshes:readonly Mesh[]){
  }
  return {primitives,triangles,renderNodes,expandedVertices,meshBuffers:meshes.length};
 }
-const attrKey=(m:Mesh)=>[!!m.uvs,!!m.uvs2,!!m.tangents,!!m.compactUV,!!m.compactWeights].join(',');
+// Open sheets batch only with open sheets, so the merged mesh can keep its surface flag.
+const attrKey=(m:Mesh)=>[!!m.uvs,!!m.uvs2,!!m.tangents,!!m.compactUV,!!m.compactWeights].join(',')+(m.surface?',open':'');
 function combine(name:string,group:RecordPart[],nodes:Node[]):Mesh{
  const m=group[0].original,material=group[0].material,positions:number[]=[],normals:number[]=[],uv:number[]=[],uv2:number[]=[],tangents:number[]=[],indices:number[]=[],joints:number[]=[],weights:number[]=[];
  const skinned=!!m.jointWeights;
@@ -90,7 +91,7 @@ function combine(name:string,group:RecordPart[],nodes:Node[]):Mesh{
  return {name,material,positions:Float32Array.from(positions),normals:Float32Array.from(normals),
   indices:positions.length/3>65535?Uint32Array.from(indices):Uint16Array.from(indices),
   ...(skinned?{jointIndices:Uint8Array.from(joints),jointWeights:Float32Array.from(weights)}:{}),
-  ...(m.compactWeights?{compactWeights:true}:{}),...(m.uvs?{uvs:Float32Array.from(uv)}:{}),...(m.compactUV?{compactUV:true}:{}),...(m.uvs2?{uvs2:Float32Array.from(uv2)}:{}),...(m.tangents?{tangents:Float32Array.from(tangents)}:{})};
+  ...(m.compactWeights?{compactWeights:true}:{}),...(m.uvs?{uvs:Float32Array.from(uv)}:{}),...(m.compactUV?{compactUV:true}:{}),...(m.uvs2?{uvs2:Float32Array.from(uv2)}:{}),...(m.tangents?{tangents:Float32Array.from(tangents)}:{}),...(m.surface?{surface:m.surface}:{})};
 }
 /** Collapse same-material rigid primitives in each motion space. Metadata and animation targets stay put. */
 export function batchScene(original:Compiled,options:BatchOptions={},codec?:AtlasCodec){

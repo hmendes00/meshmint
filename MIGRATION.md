@@ -12,6 +12,26 @@ reports know what to expect.
   unchanged; byte-for-byte hashes of GLBs change once because of the JSON
   chunk. `VERSION` is exported from the package entry.
 
+### Mesh parts
+- Authored `mesh` parts accept `surface: "closed" | "open"` (default
+  `closed`). Recipes without it build byte-identical GLBs and reports.
+- Open meshes need 3 vertices and 1 face at least. New error codes:
+  `MESH_SURFACE` (unknown value), `OPEN_WINDING` (a shared edge runs the same
+  way in both faces), `OPEN_EDGE` (an edge joins more than two faces),
+  `OPEN_OPERAND` (open mesh as a `solid` operand), `OPEN_RECESS` (negative
+  `extrude` on an open mesh).
+- Reports of open parts gain `parts[].topology.surface: "open"` and
+  `parts[].topology.boundaryEdges`, and the report gains `openParts`. Closed
+  parts and reports without open parts are unchanged. The `faces` command
+  prints `surface` and `boundaryEdges` for open parts.
+- GLB meshes built from open parts carry `extras.meshmint.surface: "open"`,
+  also after `lod`, `unwrap`, `bake` and `batch`. `batch` merges open meshes
+  only with other open meshes.
+- The `GEOMETRY` error for a closed mesh with a one-face edge now ends with a
+  hint to set `surface: "open"`. Code and path are unchanged.
+- The SVG preview draws the back of open meshes whose material is
+  `doubleSided`.
+
 ### hero-sculpt
 - A level whose grid exceeds `maxFieldEvaluations` is now skipped
   (`tries[].skipped: "work-limit"`, with `fieldEvaluations`) and the next
@@ -27,6 +47,9 @@ reports know what to expect.
 - Zones gain `windingNumber` and `enclosed`. A zone that no triangle touches
   but whose center is inside the exported surface is `enclosed: true` and
   makes `ok` false (CLI exit 1). Before, it passed.
+- Triangles of meshes flagged `extras.meshmint.surface: "open"` count as
+  hits but not toward `windingNumber`. When there are any, results gain
+  `openTriangles` and an `open-surface-containment` entry in `unchecked`.
 
 ### revision-check
 - Results gain `ok` (equal to `pass`), `checked`, `unchecked` and
