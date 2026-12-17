@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {copyFile,mkdir,mkdtemp,readFile,readdir,rm,symlink,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {decodePng} from '../atlas/png.mjs';
+
+const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
+const lantern=fileURLToPath(new URL('../examples/starter-lantern.json',import.meta.url));
+
+/** A minimal MCP client: one JSON-RPC message per line on the child's stdin and stdout. */
+function connect(root){
+ const child=spawn(process.execPath,[cli,'mcp','--root',root],{stdio:['pipe','pipe','pipe']});
+ const lines=[],waiting=new Map();let buffer='',stderr='',next=1;
+ child.stdout.setEncoding('utf8');
+ child.stdout.on('data',chunk=>{
+  buffer+=chunk;let i;
+  while((i=buffer.indexOf('\n'))>=0){
+   const line=buffer.slice(0,i);buffer=buffer.slice(i+1);lines.push(line);
+   let m;try{m=JSON.parse(line);}catch{continue;}
+   const done=waiting.get(m.id);if(done){waiting.delete(m.id);done(m);}
+  }
+ });
+ child.stderr.on('data',d=>{stderr+=d;});
+ const raw=(text,id)=>new Promise(done=>{waiting.set(id,done);child.stdin.write(text+'\n');});
+ return {
+  lines,stderr:()=>stderr,raw,
+  request(method,params){const id=next++;return raw(JSON.stringify({jsonrpc:'2.0',id,method,...(params?{params}:{})}),id);},
+  notify:(method,params)=>child.stdin.write(JSON.stringify({jsonrpc:'2.0',method,...(params?{params}:{})})+'\n'),
+  async call(name,args){return (await this.request('tools/call',{name,arguments:args})).result;},
+  close:()=>new Promise(done=>{child.on('close',code=>done({code,buffer}));child.stdin.end();}),
+ };
+}
+
+let root,outside,server;
+test.before(async()=>{
+ root=await mkdtemp(join(tmpdir(),'mcp-root-'));outside=await mkdtemp(join(tmpdir(),'mcp-outside-'));
+ await copyFile(lantern,join(root,'lantern.json'));
+ await writeFile(join(outside,'secret.json'),JSON.stringify({name:'secret',palette:{a:'#ffffff'},parts:[{id:'b',shape:'box',size:[1,1,1],material:'a'}]}));
+ await symlink(outside,join(root,'link'));
+ server=connect(root);
+});
+test.after(async()=>{
+ if(server){
+  const {code,buffer}=await server.close();
+  // Nothing but complete JSON-RPC messages ever reached stdout.
+  assert.equal(code,0);assert.equal(buffer,'');
+  assert.ok(server.lines.length>10);
+  for(const line of server.lines){const m=JSON.parse(line);assert.equal(m.jsonrpc,'2.0',line.slice(0,200));}
+ }
+ await rm(root,{recursive:true,force:true});await rm(outside,{recursive:true,force:true});
+});
+
+const structured=r=>{
+ // The JSON text block always mirrors structuredContent.
+ const text=r.content.filter(c=>c.type==='text').at(-1).text;
+ assert.deepEqual(JSON.parse(text),r.structuredContent);
+ const v=r.structuredContent;
+ assert.equal(typeof v.ok,'boolean');assert.ok(Array.isArray(v.checked)&&Array.isArray(v.unchecked)&&Array.isArray(v.warnings));
+ assert.equal(r.isError,v.ok===false);
+ return v;
+};
+const refused=(r,code)=>{assert.equal(r.isError,true);const v=structured(r);assert.equal(v.ok,false);assert.equal(v.diagnostics[0].code,code,JSON.stringify(v.diagnostics));return v.diagnostics[0];};
+
+test('handshake negotiates the protocol version and answers ping',async()=>{
+ const init=await server.request('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'test',version:'1'}});
+ assert.equal(init.result.protocolVersion,'2025-03-26');
+ assert.equal(init.result.serverInfo.name,'meshmint');
+ assert.match(init.result.serverInfo.version,/^\d+\.\d+\.\d+$/);
+ assert.deepEqual(init.result.capabilities,{tools:{listChanged:false}});
+ assert.match(init.result.instructions,/recipe/);
+ server.notify('notifications/initialized');
+ assert.deepEqual((await server.request('ping')).result,{});
+ for(const v of ['2025-06-18','2024-11-05'])assert.equal((await server.request('initialize',{protocolVersion:v})).result.protocolVersion,v);
+ assert.equal((await server.request('initialize',{protocolVersion:'1999-01-01'})).result.protocolVersion,'2025-06-18');
+});
+
+test('tools/list: a small tool set, each with a description and a valid input schema',async()=>{
+ const {tools}=(await server.request('tools/list')).result;
+ assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','preview','patch','lod','check']);
+ const types=['object','array','string','number','integer','boolean'];
+ const walk=(s,path)=>{
+  if(s.type!==undefined)assert.ok(types.includes(s.type),path+' type');
+  if(s.enum)assert.ok(Array.isArray(s.enum)&&s.enum.length,path+' enum');
+  if(s.items)walk(s.items,path+'.items');
+  if(s.properties)for(const [k,v] of Object.entries(s.properties))walk(v,path+'.'+k);
+  for(const r of s.required??[])assert.ok(s.properties&&r in s.properties,path+' requires unknown '+r);
+ };
+ for(const t of tools){
+  assert.ok(t.description.length>150,t.name+' description');
+  assert.equal(t.inputSchema.type,'object');assert.equal(t.inputSchema.additionalProperties,false);
+  walk(t.inputSchema,t.name);
+  for(const [k,v] of Object.entries(t.inputSchema.properties))assert.ok(v.description||v.enum||v.items,t.name+'.'+k+' needs a description');
+  JSON.stringify(t.inputSchema);
+ }
+});
+
+test('build writes a GLB and returns the brief report in the envelope',async()=>{
+ const v=structured(await server.call('build',{recipe:'lantern.json',out:'build-1',strict:true}));
+ assert.equal(v.ok,true);assert.equal(v.triangles,444);assert.equal(v.output,'build-1');
+ assert.deepEqual(v.files,['build-1/model.glb','build-1/report.json']);
+ assert.ok(v.checked.includes('budget')&&v.checked.includes('strict'));
+ assert.deepEqual(v.bounds.size,[0.76,1.295,0.76]);
+ assert.equal((await readFile(join(root,'build-1','model.glb'))).toString('ascii',0,4),'glTF');
+ // A .glb out writes only that file, creating parent directories.
+ const single=structured(await server.call('build',{recipeJson:JSON.parse(await readFile(lantern,'utf8')),out:'deliver/lantern.glb'}));
+ assert.deepEqual(single.files,['deliver/lantern.glb']);
+ assert.deepEqual(await readFile(join(root,'deliver','lantern.glb')),await readFile(join(root,'build-1','model.glb')));
+});
+
+test('preview returns the contact sheet as a decodable PNG image',async()=>{
+ const r=await server.call('preview',{recipe:'lantern.json'});
+ const v=structured(r);
+ assert.equal(r.content[0].type,'text');assert.match(r.content[0].text,/iso, front, right, top/);
+ const image=r.content.find(c=>c.type==='image');
+ assert.equal(image.mimeType,'image/png');
+ const png=decodePng(Buffer.from(image.data,'base64'));
+ assert.equal(png.width,v.sheet.width);assert.equal(png.height,v.sheet.height);
+ assert.equal(v.size,256);assert.equal(v.views.length,4);
+ assert.ok(v.views.every(x=>x.foreground.pixels>1000&&!x.foreground.edges.length));
+ assert.ok(image.data.length<60_000,'default preview stays small: '+image.data.length);
+ // A GLB input, orbit turns and saved files.
+ const o=structured(await server.call('preview',{glb:'build-1/model.glb',orbit:8,size:64,toon:true,outline:true,out:'look-1'}));
+ assert.equal(o.views.length,8);assert.equal(o.input,'glb');
+ assert.deepEqual((await readdir(join(root,'look-1'))).sort(),[...Array.from({length:8},(_,i)=>'orbit-'+i+'.png'),'report.json','sheet.png'].sort());
+});
+
+test('recipe errors come back as isError with code and path, and the server keeps running',async()=>{
+ const bad={name:'bad',palette:{a:'#ffffff'},parts:[{id:'p',shape:'box',size:[1,-1,1],material:'a'}]};
+ const d=refused(await server.call('inspect',{recipeJson:bad}),'NUMBER');
+ assert.equal(d.path,'$.parts.0.size.1');
+ refused(await server.call('build',{recipeJson:{...bad,parts:[{...bad.parts[0],size:[1,1,1],colour:'red'}]},out:'never'}),'UNKNOWN_KEY');
+ await assert.rejects(readFile(join(root,'never','model.glb')));
+ refused(await server.call('build',{recipe:'lantern.json'}),'ARGUMENT');
+ refused(await server.call('build',{recipe:'lantern.json',recipeJson:bad,out:'x'}),'ARGUMENT');
+ refused(await server.call('inspect',{recipe:'missing.json'}),'NOT_FOUND');
+ refused(await server.call('preview',{recipe:'lantern.json',views:['under']}),'ARGUMENT');
+ assert.deepEqual((await server.request('ping')).result,{});
+});
+
+test('paths that leave the root are refused',async()=>{
+ for(const recipe of ['../lantern.json',join(outside,'secret.json'),'link/secret.json','build-1/../../x.json'])
+  refused(await server.call('inspect',{recipe}),'PATH_OUTSIDE_ROOT');
+ refused(await server.call('build',{recipe:'lantern.json',out:'../escaped'}),'PATH_OUTSIDE_ROOT');
+ refused(await server.call('build',{recipe:'lantern.json',out:'link/escaped'}),'PATH_OUTSIDE_ROOT');
+ assert.deepEqual(await readdir(outside),['secret.json']);
+ // An absolute path inside the root is fine.
+ assert.equal(structured(await server.call('inspect',{recipe:join(root,'lantern.json')})).triangles,444);
+});
+
+test('outputs never overwrite',async()=>{
+ const before=await readFile(join(root,'build-1','model.glb'));
+ const d=refused(await server.call('build',{recipe:'lantern.json',out:'build-1'}),'OUTPUT_EXISTS');
+ assert.match(d.message,/new directory/);
+ refused(await server.call('build',{recipe:'lantern.json',out:'deliver/lantern.glb'}),'OUTPUT_EXISTS');
+ refused(await server.call('preview',{recipe:'lantern.json',out:'look-1'}),'OUTPUT_EXISTS');
+ refused(await server.call('patch',{recipe:'lantern.json',palette:{iron:'#000000'},out:'lantern.json'}),'OUTPUT_EXISTS');
+ assert.deepEqual(await readFile(join(root,'build-1','model.glb')),before);
+ assert.deepEqual(await readFile(join(root,'lantern.json')),await readFile(lantern));
+});
+
+test('patch, lod, checks and docs',async()=>{
+ const p=structured(await server.call('patch',{recipe:'lantern.json',parts:[{id:'rib-1',set:{material:'copper'}}],palette:{copper:'#b87333'},out:'next/lantern.json'}));
+ assert.deepEqual(p.edits.parts.map(e=>e.id),['rib-1']);assert.equal(p.triangles.after,444);
+ assert.equal(JSON.parse(await readFile(join(root,'next','lantern.json'),'utf8')).palette.copper,'#b87333');
+ refused(await server.call('patch',{recipe:'lantern.json',parts:[{id:'nope',set:{at:[0,0,0]}}]}),'PATCH_PART');
+ const wide=structured(await server.call('patch',{recipe:'lantern.json',parts:[{id:'pedestal',set:{at:[0,0,0.5]}}]}));
+ assert.ok(wide.recipe&&wide.changedParts.some(c=>c.id==='pedestal'));
+ const l=structured(await server.call('lod',{recipe:'lantern.json',levels:[{ratio:.5,maxError:.01,sides:6,drop:['rib-1','rib-3','rib-5','rib-7']}],out:'out/lantern-lod.glb'}));
+ assert.ok(l.levels[0].triangles<444);assert.deepEqual(l.files,['out/lantern-lod.glb']);
+ structured(await server.call('build',{recipe:'next/lantern.json',out:'build-2'}));
+ const rev=structured(await server.call('check',{kind:'revision-check',before:'build-1/model.glb',after:'build-2/model.glb',plan:{profile:'materials-only'}}));
+ assert.equal(rev.ok,true);
+ // A failed check is ok:false and isError, with the report intact.
+ const hit=await server.call('check',{kind:'mesh-clearance',glb:'build-1/model.glb',plan:{zones:[{id:'core',min:[-.1,.5,-.1],max:[.1,.7,.1]}]}});
+ assert.equal(hit.isError,true);assert.equal(structured(hit).zones[0].id,'core');
+ await writeFile(join(root,'shots.json'),JSON.stringify({width:96,height:96,stage:'transparent',lighting:'flat',views:[{id:'front',position:[0,.65,4],target:[0,.65,0],orthoHeight:1.5}]}));
+ const review=structured(await server.call('check',{kind:'lod-review',plan:{source:{base:'build-1/model.glb',candidate:'out/lantern-lod.glb',shots:'shots.json'},views:[{id:'front',landmarks:[{id:'roof',rect:[30,15,36,8]}]}]}}));
+ assert.equal(review.renderer,'cpu');assert.equal(typeof review.pass,'boolean');
+ assert.ok(!(await readdir(root)).some(f=>f.startsWith('.meshmint-review')));
+ assert.equal(structured(await server.call('check',{kind:'palette-audit',recipe:'lantern.json'})).used,5);
+ const index=await server.call('docs',{});
+ assert.match(index.content[0].text,/- skill:/);assert.match(index.content[0].text,/- preview:/);
+ assert.match((await server.call('docs',{topic:'skill'})).content[0].text,/^---\nname: meshmint/);
+ assert.match((await server.call('docs',{topic:'schema',entry:'lathe'})).content[0].text,/"profile"/);
+ refused(await server.call('docs',{topic:'nope'}),'DOCS_UNKNOWN');
+});
+
+test('protocol errors: unknown method, unknown tool, malformed JSON',async()=>{
+ const m=await server.request('resources/list');
+ assert.equal(m.error.code,-32601);
+ assert.equal((await server.request('tools/call',{name:'explode',arguments:{}})).error.code,-32602);
+ const bad=await new Promise(done=>{
+  const seen=server.lines.length,timer=setInterval(()=>{if(server.lines.length>seen){clearInterval(timer);done(JSON.parse(server.lines[seen]));}},5);
+  server.raw('{"jsonrpc":"2.0","id":',-1);
+ });
+ assert.equal(bad.error.code,-32700);assert.equal(bad.id,null);
+ assert.deepEqual((await server.request('ping')).result,{});
+});

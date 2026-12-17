@@ -248,6 +248,17 @@ build, look, check. *Done when* a fresh agent solves the benchmark tasks
 using only the MCP tools, and the benchmark scores the MCP path and the CLI
 path separately.
 
+*Status: server, skill and benchmark plumbing done; no recorded agent run
+yet.* `meshmint mcp [--root DIR]` is a zero-dependency stdio server with seven
+tools: `docs`, `inspect`, `build`, `preview` (the contact sheet comes back as
+an inline image, about 18 KB at the default 256 px), `patch`, `lod` and
+`check` (revision-check, mesh-clearance, route-clearance, lod-review on the
+CPU, palette-audit). Paths stay inside the root and outputs never overwrite.
+`mcp/SKILL.md` teaches the loop. `bench/run.mjs prepare --via mcp` gives each
+task a `.mcp.json`, the Claude Code adapter runs it without a shell, and
+`grade` reports `byVia`. Not done: a scored MCP run against the CLI run, and
+`reviseAsset`, which does not exist yet.
+
 ### On "2D look, built in 3D"
 Worth leading with, but as the flagship use case, not as a narrower scope.
 AI image generators struggle to keep a character or prop consistent across

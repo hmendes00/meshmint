@@ -181,6 +181,26 @@ try{
  const cpuLod=JSON.parse(cli('lod-review','cpu-lod.json','cpu-lod-checked','--strict'));
  assert.ok(cpuLod.pass&&cpuLod.renderer==='cpu'&&cpuLod.views[0].iou===1);
 
+ // MCP: handshake, tool list and tool calls over stdio on the packaged server; stdout carries only JSON-RPC.
+ await writeFile(join(cwd,'mcp-lantern.json'),await readFile(sample));
+ const rpc=(id,method,params)=>JSON.stringify({jsonrpc:'2.0',id,method,...(params?{params}:{})});
+ const served=spawnSync(process.execPath,[join(root,'cli.mjs'),'mcp'],{cwd,encoding:'utf8',timeout:25000,env:{...process.env,NODE_PATH:'',NODE_OPTIONS:''},
+  input:[rpc(1,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'smoke',version:'1'}}),JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),
+   rpc(2,'tools/list'),rpc(3,'tools/call',{name:'build',arguments:{recipe:'mcp-lantern.json',out:'mcp-build',strict:true}}),
+   rpc(4,'tools/call',{name:'preview',arguments:{glb:'lantern-build/model.glb',size:64}}),rpc(5,'tools/call',{name:'docs',arguments:{topic:'skill'}}),
+   rpc(6,'tools/call',{name:'inspect',arguments:{recipe:'../outside.json'}})].join('\n')+'\n'});
+ assert.equal(served.status,0,served.stderr);
+ const replies=new Map(served.stdout.trim().split('\n').map(l=>{const m=JSON.parse(l);return [m.id,m];}));
+ assert.equal(replies.size,6);
+ assert.equal(replies.get(1).result.protocolVersion,'2025-06-18');assert.equal(replies.get(1).result.serverInfo.version,pkg.version);
+ assert.equal(replies.get(2).result.tools.length,7);
+ assert.equal(replies.get(3).result.isError,false);assert.equal(replies.get(3).result.structuredContent.triangles,444);
+ assert.equal((await readFile(join(cwd,'mcp-build','model.glb'))).toString('ascii',0,4),'glTF');
+ const seen=replies.get(4).result.content.find(c=>c.type==='image');
+ assert.equal(decodePng(Buffer.from(seen.data,'base64')).width,replies.get(4).result.structuredContent.sheet.width);
+ assert.match(replies.get(5).result.content[0].text,/name: meshmint/);
+ assert.equal(replies.get(6).result.structuredContent.diagnostics[0].code,'PATH_OUTSIDE_ROOT');
+
  await writeFile(join(cwd,'outline.json'),JSON.stringify({parts:[{id:'coat',shape:'extrude',outline:'M 0 0 L 1 0 L 1 1 L 0 1 Z',depth:.1}]}));
  const outline=JSON.parse(cli('outline-doctor','outline.json','coat','coat-outline'));
  assert.equal(outline.ok,true);assert.match(await readFile(join(cwd,'coat-outline','outline.svg'),'utf8'),/Outline doctor/);
@@ -343,5 +363,5 @@ try{
  const paint=views.bind(npcSprite);
  assert.equal(paint(step),views.textureAt('idle'));assert.equal(npcSprite.texture.source,source);views.destroy();
  for(const entry of ['INK-NPC.md','ROOM-HANDOFF.md']) assert.ok((await readFile(join(root,'examples',entry))).length>100);
- console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','cpu-preview','cpu-lod-review','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
+ console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','cpu-preview','mcp-stdio-tools','cpu-lod-review','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
 }finally{await rm(cwd,{recursive:true,force:true});}

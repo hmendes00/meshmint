@@ -44,6 +44,28 @@ directory, with `MESHMINT_TASK` set to its `TASK.md`, and records wall time in
 also run an agent by hand in each directory. `grade` writes
 `bench-report.json` and prints one line per task.
 
+### CLI path and MCP path
+
+The same tasks are scored two ways. `prepare --via cli` (the default) points
+the agent at the SDK's CLI and guides. `prepare --via mcp` instead writes a
+`.mcp.json` into each task directory that starts the SDK's MCP server
+(`node <sdk>/cli.mjs mcp --root <task-dir>`), and the task text tells the
+agent to use only the `meshmint` MCP tools:
+
+```bash
+node bench/run.mjs prepare /tmp/bench-cli --sdk /tmp/meshmint-sdk
+node bench/run.mjs prepare /tmp/bench-mcp --sdk /tmp/meshmint-sdk --via mcp
+node bench/run.mjs agent /tmp/bench-mcp -- node bench/agents/claude-code.mjs
+node bench/run.mjs grade /tmp/bench-cli,/tmp/bench-mcp
+```
+
+The Claude Code adapter sees the `.mcp.json` and passes it with
+`--mcp-config`. In an MCP run the agent gets the MCP tools and file tools but
+no shell, so it cannot fall back to the CLI (`BENCH_ALLOW_BASH=1` keeps the
+shell). `prepare` records the path of every task in `bench-run.json`, each
+graded task carries `via`, and the report's `byVia` scores `cli` and `mcp`
+separately. `grade` takes several run directories separated by commas.
+
 ## Score
 
 The agent ends each task by writing `result.json` with `"status":"done"`, or

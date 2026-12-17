@@ -6,6 +6,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - docs/CLI.md: exact command syntax
 - docs/RECIPES.md: 3D recipe concepts and named asset edits
 - schema.json and dist/index.d.ts: validation and API
+- examples/MCP.md: run `node cli.mjs mcp` to use MeshMint as MCP tools (build, preview with inline image, checks); mcp/SKILL.md: the agent skill
 - examples/NPC-PROFILE.md: reuse a cast style or audit finished sprites from another tool
 - examples/INK-NPC.md: sprite baking and playback
 - examples/LAYERED-ROOM.md and examples/ROOM-HANDOFF.md: room art, cameras, and export

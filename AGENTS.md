@@ -2,6 +2,8 @@
 
 This is the ready-to-run SDK. Use Node.js 20+; do not run npm install/build. The engine, not MeshMint, owns movement, physics simulation, and gameplay.
 
+**Agent host with MCP?** `node cli.mjs mcp` serves seven tools (docs, inspect, build, preview, patch, lod, check) over stdio, with the preview image returned inline. See [MCP setup](examples/MCP.md) and the [agent skill](mcp/SKILL.md); the steps below are the same loop.
+
 1. **Pick the output.** 3D: [recipe reference](docs/RECIPES.md). NPC atlas: [Ink NPC](examples/INK-NPC.md). Layered stage: [room layers](examples/LAYERED-ROOM.md) and [room handoff](examples/ROOM-HANDOFF.md).
 If the project supplies a versioned NPC profile, read it with `npc-profile` before authoring. Use [the profile workflow](examples/NPC-PROFILE.md) to keep the same camera, ink, and budgets without copying them into each character.
 

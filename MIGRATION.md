@@ -6,6 +6,23 @@ reports know what to expect.
 
 ## Unreleased
 
+### mcp (new)
+- New command `mcp [--root DIR]` runs a stdio MCP server (JSON-RPC 2.0, one
+  message per line, protocol versions 2025-06-18, 2025-03-26 and 2024-11-05)
+  with seven tools: `docs`, `inspect`, `build`, `preview`, `patch`, `lod` and
+  `check`. Tool results carry the shared envelope as `structuredContent` and
+  set `isError` when `ok` is false. `preview` returns the contact sheet as an
+  inline PNG image, 256 px per view by default. See `examples/MCP.md`.
+- New server-side error codes in tool results: `PATH_OUTSIDE_ROOT`,
+  `OUTPUT_EXISTS`, `NOT_FOUND`, `NOT_A_FILE`, `READ`, `JSON`, `ARGUMENT`,
+  `DOCS_UNKNOWN`, `INSPECT_PART`, `INSPECT_TOPOLOGY`, `INSPECT_FACE`,
+  `PATCH_PART`, `PATCH_UNSET`, `PATCH_PALETTE`, `PREVIEW_INPUT`; check-only
+  warnings `PALETTE_OVER_BUDGET` and `PALETTE_UNUSED`. Library error codes
+  pass through unchanged.
+- The SDK ships `mcp/server.mjs`, `mcp/SKILL.md` (an agent skill for the
+  recipe-first loop) and `examples/MCP.md`. `--help` and `docs/CLI.md` list
+  the new command. No existing command, report or output byte changes.
+
 ### preview (new)
 - New command `preview <recipe.json|asset.glb> <new-output-directory>
   [--views ...] [--orbit N] [--elevation DEG] [--size PX] [--toon] [--outline]

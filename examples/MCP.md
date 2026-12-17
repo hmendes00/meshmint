@@ -1,0 +1,89 @@
+# Use MeshMint from an agent through MCP
+
+`node cli.mjs mcp` starts a Model Context Protocol server on stdio. An agent
+host such as Claude Code or Cursor launches it and gets seven tools: it can
+build, look at and check assets without reading the CLI docs first. The server
+has no dependencies, needs no browser and writes nothing but protocol messages
+to stdout (logs go to stderr).
+
+## Connect a client
+
+Claude Code: add `.mcp.json` to the project (or run
+`claude mcp add meshmint -- node /path/to/meshmint-sdk/cli.mjs mcp`):
+
+```json
+{
+  "mcpServers": {
+    "meshmint": {
+      "command": "node",
+      "args": ["/path/to/meshmint-sdk/cli.mjs", "mcp"]
+    }
+  }
+}
+```
+
+Other MCP clients (Cursor's `.cursor/mcp.json`, desktop apps, your own) use
+the same `mcpServers` entry. Set the root explicitly when the client does not
+start servers in the project directory:
+
+```json
+{
+  "mcpServers": {
+    "meshmint": {
+      "command": "node",
+      "args": ["/path/to/meshmint-sdk/cli.mjs", "mcp", "--root", "/path/to/game/assets"]
+    }
+  }
+}
+```
+
+To teach the working loop as well, copy [the agent skill](../mcp/SKILL.md) to
+`.claude/skills/meshmint/SKILL.md` in the project. The `docs` tool also serves
+it as topic `skill`.
+
+## Tools
+
+| Tool | Use it to |
+|---|---|
+| `docs` | Read a guide (`skill`, `recipes`, `preview`, `lod-review`, ...) or the schema of one node kind (`schema` with `entry: "lathe"`). |
+| `inspect` | Compile a recipe without writing files: triangles, bounds, per-part sizes, sockets, colliders, diagnostics; with `part`, its named faces. |
+| `build` | Compile a recipe to a new directory (`model.glb`, `report.json`) or a new `.glb` path. |
+| `preview` | Render lit CPU views of a recipe or GLB and return the contact sheet as an image the agent sees inline. |
+| `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
+| `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. |
+| `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU) or `palette-audit`. |
+
+Recipes come as a file path (`recipe`) or inline (`recipeJson`). Prefer a
+file the agent edits between calls; the recipe stays the source of truth.
+
+`preview` defaults to iso, front, right and top at 256 px per view: a 518 px
+sheet of about 20 KB for the starter lantern. Use `orbit: 8` to see an asset
+from all sides, and `out` to also save the PNGs. See
+[the preview guide](PREVIEW.md) for what the renderer draws.
+
+## Results
+
+Each call returns the shared envelope (`ok`, `checked`, `unchecked`,
+`warnings` plus the tool's own fields) as `structuredContent` and as a JSON
+text block. `isError` is true when `ok` is false (a check failed) or the call
+failed. A failure carries `diagnostics`: `code`, a JSON `path` and a message,
+the same codes the CLI and the library use (`NUMBER`, `UNKNOWN_KEY`,
+`LOD_REVIEW`, ...). Server-side codes:
+
+- `PATH_OUTSIDE_ROOT`: a path resolves outside the root, through `..`, an
+  absolute path or a symlink.
+- `OUTPUT_EXISTS`: the output file or directory exists. Outputs never
+  overwrite; choose a new name.
+- `NOT_FOUND`, `JSON`: an input file is missing or is not valid JSON.
+- `ARGUMENT`: a tool argument is missing, unknown or of the wrong type.
+
+Paths resolve against the root: `--root DIR`, or the directory the server
+starts in. Output directories are created with their parents.
+
+## Protocol
+
+JSON-RPC 2.0, one message per line. The server answers `initialize` with the
+client's protocol version when it is 2025-06-18, 2025-03-26 or 2024-11-05, and
+with 2025-06-18 otherwise. It handles `ping`, `tools/list` and `tools/call`,
+answers unknown methods with -32601 and lines that are not JSON with -32700,
+and exits when stdin closes. Calls run one at a time, in order.

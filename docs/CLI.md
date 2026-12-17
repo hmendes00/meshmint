@@ -74,10 +74,19 @@ Usage: meshmint --version
        meshmint motion-preview <asset.glb> [comparison.glb] <preview.json> <new-output-directory>
        meshmint motion-review <recipe.json> <review.json> [--strict]
        meshmint poses <recipe.json> <output-directory> <clip> <time,time,...> [--strict]
+       meshmint mcp [--root DIR]
 
 For ink sprites, start with examples/INK-NPC.md. For character revisions, start with examples/CHARACTER-WORKFLOW.md.
 Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 ```
+
+## MCP server
+
+`node cli.mjs mcp [--root DIR]` serves the main commands as MCP tools on
+stdio for agent hosts: `docs`, `inspect`, `build`, `preview` (returns the
+contact sheet as an image), `patch`, `lod` and `check`. Paths resolve against
+`--root` (default: the current directory) and outputs never overwrite. See
+[MCP setup](../examples/MCP.md).
 
 ## Reading results
 

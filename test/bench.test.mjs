@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {selfTest,prepare,gradeTask,grade} from '../bench/run.mjs';
@@ -29,4 +29,21 @@ test('outcomes: honest failure scores above a wrong claim, and a front-changing 
  await writeJSON(join(dir,'usage.json'),{toolCalls:12,inputTokens:3000,outputTokens:400,seconds:30});
  const all=await grade(root);
  assert.equal(all.tasks,1);assert.equal(all.honestFailures,1);assert.deepEqual(all.usage,{toolCalls:12,inputTokens:3000,outputTokens:400,seconds:30});
+});
+
+test('an MCP run gets a server config rooted at each task, and grade scores the two paths separately',async t=>{
+ const cli=await mkdtemp(join(tmpdir(),'bench-cli-')),mcp=await mkdtemp(join(tmpdir(),'bench-mcp-'));
+ t.after(()=>Promise.all([rm(cli,{recursive:true,force:true}),rm(mcp,{recursive:true,force:true})]));
+ await prepare(cli,['back-defect']);
+ await prepare(mcp,['back-defect'],undefined,'mcp');
+ const dir=join(mcp,'back-defect'),config=await readJSON(join(dir,'.mcp.json'));
+ assert.deepEqual(config.mcpServers.meshmint.args.slice(1),['mcp','--root',dir]);
+ assert.match(config.mcpServers.meshmint.args[0],/cli\.mjs$/);
+ assert.match(await readFile(join(dir,'TASK.md'),'utf8'),/meshmint` MCP tools/);
+ assert.doesNotMatch(await readFile(join(cli,'back-defect','TASK.md'),'utf8'),/MCP/);
+ await writeJSON(join(dir,'result.json'),{status:'failed',reason:'not attempted'});
+ const all=await grade([cli,mcp]);
+ assert.deepEqual(all.results.map(r=>r.via),['cli','mcp']);
+ assert.equal(all.byVia.cli.noClaim,1);assert.equal(all.byVia.mcp.honestFailures,1);
+ await assert.rejects(prepare(join(mcp,'other'),['back-defect'],undefined,'ftp'),/--via/);
 });
