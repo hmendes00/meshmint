@@ -4,6 +4,7 @@ import {buildPlacedSculptAsync,type HeroSculptPlan,type SculptBrush} from './her
 import {inspectStaticGeometry} from './mesh-clearance.js';
 import type {GameFormPlan} from './game-form.js';
 import type {V3} from './types.js';
+import type {OutcomeWarning} from './outcome.js';
 
 export type CoralFusionSettings={
  /** Build these foundation shapes from scratch in local coral coordinates. */
@@ -102,7 +103,7 @@ export async function fuseCoralForm(plan:GameFormPlan,settings:CoralFusionSettin
  const dims=high.map((v,i)=>v-low[i]), longest=Math.max(...dims);
  const maxFieldEvaluations=s.maxFieldEvaluations===undefined?30_000_000:int(s.maxFieldEvaluations,1000,240_000_000,'$fusion.maxFieldEvaluations');
  const cost=(q:number)=>dims.reduce((prod,x)=>prod*(Math.max(3,Math.ceil(q*x/longest))+1),work);
- const levels=s.levels===undefined?[64,52,44,36,28].filter(q=>cost(q)<=maxFieldEvaluations):
+ const defaults=[64,52,44,36,28],levels=s.levels===undefined?defaults.filter(q=>cost(q)<=maxFieldEvaluations):
    list(s.levels,1,5,'$fusion.levels').map((v,i)=>int(v,12,96,'$fusion.levels.'+i));
  if(!levels.length)fail('$fusion.levels','No default level fits the field budget. Simplify the form or provide a lower level.');
  const budget=raw.budget===undefined?{}:object(raw.budget,'$form.budget');
@@ -124,7 +125,17 @@ export async function fuseCoralForm(plan:GameFormPlan,settings:CoralFusionSettin
  if(maxSize&&actual.bounds.size.some((v,i)=>v>maxSize[i]+1e-7))fail('$form.budget.maxSize','Fused dimensions '+actual.bounds.size.join(', ')+' exceed the source budget.');
  if(typeof budget.bytes==='number'&&result.glb.length>budget.bytes)
   fail('$form.budget.bytes','Fused GLB uses '+result.glb.length+' bytes; limit is '+budget.bytes+'.');
- return {...result,report:{...result.report,bounds:actual.bounds,bytes:result.glb.length,
+ for(const [key,used] of [['primitives',result.report.primitives],['materials',1],['textures',0]] as const)
+  if(typeof budget[key]==='number'&&used>(budget[key] as number))fail('$form.budget.'+key,'Fused coral uses '+used+' '+key+'; limit is '+budget[key]+'.');
+ const warnings:OutcomeWarning[]=[...result.report.warnings];
+ const skipped=s.levels===undefined?defaults.filter(q=>!levels.includes(q)):[];
+ if(skipped.length)warnings.push({code:'CORAL_LEVEL_SKIPPED',path:'$fusion.maxFieldEvaluations',message:`Default levels ${skipped.join(', ')} exceed ${maxFieldEvaluations} field evaluations and were not tried; the finest level tried was ${levels[0]}. Raise maxFieldEvaluations or shrink the form for more detail.`});
+ if(result.report.level!==levels[0]){
+  const why=result.report.tries.filter(t=>t.level!==result.report.level).map(t=>t.level+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (lost topology)':' ('+t.triangles+' triangles)')).join(', ');
+  warnings.push({code:'CORAL_LEVEL_FALLBACK',path:'$fusion.levels',message:`Built at level ${result.report.level}, not ${levels[0]}: finer levels failed (${why}). Raise maxTriangles or maxError for more detail.`});
+ }
+ return {...result,report:{...result.report,warnings,checked:[...result.report.checked,'connected-components','size-budget','byte-budget','primitive-material-texture-budget'],
+  bounds:actual.bounds,bytes:result.glb.length,
   fusion:{sourceBranches:graph.report.branches.map(b=>b.id),foundation:foundation.map(b=>b.id),replacedParts:replacedIds,
    fieldEvaluations:levels.map(level=>({level,count:cost(level)})),localBounds:{min:low,max:high},maxTriangles:requested}}};
 }

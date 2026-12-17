@@ -88,3 +88,16 @@ test('coral-fuse CLI is reproducible and fails closed before output',async()=>{
   assert.deepEqual(new Uint8Array(await readFile(join(out,'model.glb'))),(await fuseCoralForm(author,settings)).glb);
  }finally{await rm(tmp,{recursive:true,force:true});}
 });
+
+test('coral fusion reports skipped default levels and a coarser fallback instead of hiding them',async()=>{
+ const skipped=await fuseCoralForm(structuredClone(author),{...settings,levels:undefined,maxFieldEvaluations:2_000_000});
+ assert.deepEqual(skipped.report.warnings.map(w=>w.code),['CORAL_LEVEL_SKIPPED']);
+ assert.equal(skipped.report.level,52);
+ const coarse=await fuseCoralForm(structuredClone(author),{...settings,levels:[30,18],maxError:.004});
+ assert.equal(coarse.report.level,18);
+ assert.deepEqual(coarse.report.warnings.map(w=>w.code),['CORAL_LEVEL_FALLBACK']);
+ assert.match(coarse.report.warnings[0].message,/not 30/);
+ assert.ok(coarse.report.checked.includes('byte-budget'));
+ const clean=await fuseCoralForm(structuredClone(author),settings);
+ assert.deepEqual(clean.report.warnings,[]);
+});

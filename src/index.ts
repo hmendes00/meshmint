@@ -112,7 +112,7 @@ export type {BeatPlan,MotionBeat,BeatPose,BeatEase,BeatJoin} from './beats.js';
 export {reviewMotion} from './motion-review.js';
 export type {MotionReview} from './motion-review.js';
 
-export {adorn} from './adorn.js';
+export {adorn,adornWithReport} from './adorn.js';
 export type {PartDetail} from './adorn.js';
 
 export {profileStrip} from './profile-strip.js';

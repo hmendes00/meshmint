@@ -1,4 +1,7 @@
-import {RecipeError} from './compile.js';
+import {RecipeError,type Mesh} from './compile.js';
+import {compileAsync} from './compile-async.js';
+import {makeNearest} from './weight-nearest.js';
+import {outcome,type OutcomeWarning} from './outcome.js';
 import type {NodeRecipe,Part,Recipe,SkinBinding,V2,V3} from './types.js';
 
 type Attach={on:string;id:string;material?:string;skin?:SkinBinding;sides?:number};
@@ -45,7 +48,8 @@ function makeDetail(part:Part,d:PartDetail,p:string):Part{
  return {...shared,shape:'mesh',vertices,faces,shade:'smooth',crease:55};
 }
 /** Attach concise raised trim or an open band in a source part's frame and inherit its bind rule. */
-export function adorn(recipe:Recipe,details:readonly PartDetail[]):Recipe{
+export function adorn(recipe:Recipe,details:readonly PartDetail[]):Recipe{return attach(recipe,details).recipe;}
+function attach(recipe:Recipe,details:readonly PartDetail[]){
  if(!Array.isArray(details)||!details.length||details.length>64)fail('$detail','Provide 1–64 detail rows.');
  const named=new Map<string,NodeRecipe[]>(),selected=new Map<Part,Part[]>(),reserved=new Set<string>();
  function inspect(ns:readonly NodeRecipe[]){
@@ -69,5 +73,33 @@ export function adorn(recipe:Recipe,details:readonly PartDetail[]):Recipe{
   add.push(makeDetail(source,d,p));selected.set(source,add);reserved.add(d.id);
  });
  const place=(ns:readonly NodeRecipe[]):NodeRecipe[]=>ns.flatMap<NodeRecipe>(n=>isPart(n)?[n,...(selected.get(n)??[])]:'parts'in n?[{...n,parts:place(n.parts)}]:[n]);
- return {...recipe,parts:place(recipe.parts)};
+ return {recipe:{...recipe,parts:place(recipe.parts)},parents:new Map([...selected].flatMap(([parent,list])=>list.map(d=>[d.id,parent] as const)))};
+}
+/**
+ * adorn() plus evidence: each detail is compiled and measured against its parent's surface, and
+ * details that will not follow an animated parent or that drop the parent's UV region are reported.
+ */
+export async function adornWithReport(recipe:Recipe,details:readonly PartDetail[]){
+ const {recipe:next,parents}=attach(recipe,details),warnings:OutcomeWarning[]=[];
+ const s=await compileAsync(next);
+ // Skinned meshes are already in bind space; rigid ones are placed by their instance transform.
+ const world=(id:string)=>{
+  const inst=s.instances.find(x=>x.id===id)!,mesh:Mesh=s.meshes[inst.mesh];
+  const points=Array.from({length:mesh.positions.length/3},(_,i)=>{const v:V3=[mesh.positions[i*3],mesh.positions[i*3+1],mesh.positions[i*3+2]];return mesh.jointIndices?v:inst.world(v);});
+  return {points,mesh};
+ };
+ const animated=new Set((recipe.clips??[]).flatMap(c=>c.tracks.map(t=>t.node)));
+ const gaps=details.map((d,i)=>{
+  const path='$detail.'+i,parent=parents.get(d.id)!;
+  const a=world(parent.id),b=world(d.id);
+  const nearest=makeNearest(Array.from({length:a.mesh.indices.length/3},(_,t)=>({index:t,xyz:[0,1,2].map(k=>a.points[a.mesh.indices[t*3+k]]) as [V3,V3,V3]})));
+  const gap=Math.sqrt(Math.min(...b.points.map(v=>nearest(v).distance2)));
+  const thickness=d.kind==='trim'?d.radius:d.wall;
+  if(gap>thickness+0.002)warnings.push({code:'DETAIL_DETACHED',path,message:`${d.id} is ${gap.toFixed(4)} m from ${parent.id}'s surface at its closest point. Detail points are in ${parent.id}'s local frame; check them against the faces command.`});
+  if(animated.has(parent.id))warnings.push({code:'DETAIL_NOT_ANIMATED',path,message:`A clip moves ${parent.id} directly; ${d.id} is a sibling and will stay still. Group ${parent.id} with its details and animate the group, or skin both to a joint.`});
+  if(parent.uv!==undefined&&(d.material===undefined||d.material===parent.material))warnings.push({code:'DETAIL_UV_NOT_INHERITED',path,message:`${parent.id} sets uv options that ${d.id} does not inherit, so a textured or atlased material may sample other texels. Give ${d.id} its own material or uv settings.`});
+  return {id:d.id,on:parent.id,gap:+gap.toFixed(6)};
+ });
+ return {recipe:next,report:{details:gaps,...outcome({ok:true,checked:['surface-contact','animated-parent','uv-inheritance'],
+  unchecked:[{area:'interpenetration',reason:'Details may still cut through other parts than their parent.',enable:'mesh-clearance'}],warnings})}};
 }

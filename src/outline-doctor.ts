@@ -1,6 +1,7 @@
 import {cleanExtrudeLoop,GeometryError,outlineEdgesIntersect,outlineEpsilon,outlineTurn,triangles} from './geometry.js';
 import {outlineVertexLimit,traceOutlinePath} from './outline-path.js';
 import type {Shape,V2} from './types.js';
+import {outcome,type Unchecked} from './outcome.js';
 
 const maxIssues=64;
 type Ring={field:string;points:readonly V2[];pointIds:number[];edges:{from:number;to:number;commandNumbers:number[]}[];commands:ReturnType<typeof traceOutlinePath>['commands']};
@@ -64,9 +65,14 @@ export function outlineDoctor(recipe:unknown,selector:string){
   }
  }
  // The compiler's actual triangulation also catches nesting, containment, and degenerate caps.
+ let rejected=false;
  try{triangles({shape:'extrude',outline:rings[0].points,holes:rings.slice(1).map(r=>r.points),depth:1} as Shape);}
- catch(e){if(!issueCount)add({kind:'geometry',message:(e instanceof GeometryError?e.field+': ':'')+(e instanceof Error?e.message:'Invalid contour.')});}
- const report={ok:issueCount===0,part:path,tolerance,scope:'local XY contour and holes, not full mesh or recipe validation',issueCount,truncated:issueCount>issues.length,issues,rings};
+ catch(e){rejected=true;if(!issueCount)add({kind:'geometry',message:(e instanceof GeometryError?e.field+': ':'')+(e instanceof Error?e.message:'Invalid contour.')});}
+ // With issues already listed, a triangulation failure is usually the same problem; say it may not be.
+ const unchecked:Unchecked[]=[{area:'mesh-and-recipe',reason:'Only the local XY contour and holes were checked, not the full mesh or recipe.',enable:'inspect'},
+  ...(rejected&&issueCount&&!issues.some(v=>v.kind==='geometry')?[{area:'triangulation-cause',reason:'The compiler also rejected this contour. Fix the listed issues and rerun: the rejection may have another cause.'}]:[])];
+ const report={...outcome({ok:issueCount===0,checked:['repeated-vertices','collinear-vertices','self-crossing','contour-contact','triangulation'],unchecked}),
+  part:path,tolerance,scope:'local XY contour and holes, not full mesh or recipe validation',issueCount,truncated:issueCount>issues.length,issues,rings};
  const pts=rings.flatMap(r=>r.points),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
  const s=460/Math.max(maxX-minX,maxY-minY,1e-8);
@@ -85,6 +91,6 @@ export function outlineDoctor(recipe:unknown,selector:string){
   const ed=r.edges[i], str=ed.commandNumbers.length?ed.commandNumbers.map(n=>r.commands[n-1].letter+n).join(', '):'v'+ed.from+' → v'+ed.to;
   return '<text x="598" y="'+(113+j*22)+'">'+esc((j+1)+'. '+r.field+' e'+i+' · '+str.slice(0,46))+'</text>';
  }).join('');
- const label=report.ok?'Contour passed':' '+issueCount+' conflict'+(issueCount===1?'':'s')+(report.truncated?' (first 64 shown)':'');
+ const label=report.ok?'Contour passed':' '+issueCount+' conflict'+(issueCount===1?'':'s')+(report.truncated?' (first 64 shown)':'')+(flagged.size>18?' · legend lists 18 of '+flagged.size+' edges':'');
  return {report,svg:'<svg xmlns="http://www.w3.org/2000/svg" width="940" height="620" viewBox="0 0 940 620"><rect width="940" height="620" fill="#f4eddf"/><g font-family="monospace" font-size="12" fill="#2f2b21"><text x="24" y="38" font-size="24">Outline doctor</text><text x="25" y="66">'+esc(path.slice(0,110)+' • '+label)+'</text><rect x="24" y="86" width="550" height="493" fill="#fcf8ef" rx="8"/>'+rings.map(r=>'<polygon points="'+r.points.map(p=>x(p)+','+y(p)).join(' ')+'" fill="none" stroke="#655a47" stroke-width="1.6"/>').join('')+highlighted.join('')+key+'<text x="25" y="602">Local XY, +Y up · highlighted segments are the compiler-flattened edges</text></g></svg>\n'};
 }

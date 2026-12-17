@@ -34,3 +34,10 @@ test('fully collapsed XY data still returns a readable finite SVG; malformed pat
  assert.throws(()=>outlineDoctor(recipe('M 0 0 Q 1 2'),'coat'),/at character/);
  assert.throws(()=>outlineDoctor(recipe([[0,0],[null,1],[2,2]]),'coat'),/finite XY points/);
 });
+test('doctor reports in the shared envelope and says what it did not check',()=>{
+ const bad=outlineDoctor(recipe('M 0 0 Q 2 2 4 4 L 0 4 C 1 3 3 1 4 0 L 2 5 Z'),'body/coat').report;
+ assert.equal(bad.ok,false);assert.ok(bad.checked.includes('triangulation'));
+ assert.deepEqual(bad.unchecked.map(u=>u.area),['mesh-and-recipe','triangulation-cause']);
+ const good=outlineDoctor(recipe('M 0 0 L 4 0 L 4 4 L 0 4 Z'),'coat').report;
+ assert.equal(good.ok,true);assert.deepEqual(good.unchecked.map(u=>u.area),['mesh-and-recipe']);assert.deepEqual(good.warnings,[]);
+});

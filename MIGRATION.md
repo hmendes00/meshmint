@@ -82,6 +82,29 @@ reports know what to expect.
 - The `LOD_TARGET_MISSED` message now counts drawn triangles, each instance
   of a shared mesh included, to match `report.triangles`.
 
+### Silent-failure sweep, second pass
+- `weight-transfer`: the report gains `ok`, `checked`, `unchecked`,
+  `warnings` and per-part `trimmedVertices`. New warnings:
+  `WEIGHT_TRANSFER_CLIP_DROPPED` (a clip that also moves a non-rig node is
+  not carried), `WEIGHT_TRANSFER_UNBOUND_PART` (a target part with no
+  mapping stays still) and `WEIGHT_TRANSFER_INFLUENCES_TRIMMED`. The CLI
+  output and `weight-report.json` now include the build's `diagnostics`, and
+  warnings go to stderr.
+- `adorn`: new `adornWithReport()` returns `{recipe, report}`. The report
+  holds per-detail `gap` to the parent surface and the envelope. New
+  warnings: `DETAIL_DETACHED`, `DETAIL_NOT_ANIMATED`,
+  `DETAIL_UV_NOT_INHERITED`. `adorn()` is unchanged. The CLI now prints this
+  report instead of `{ok:true,details:N}`.
+- `coral-fuse`: new warnings `CORAL_LEVEL_SKIPPED` (default levels over the
+  field budget) and `CORAL_LEVEL_FALLBACK` (built coarser than the finest
+  level tried). Budget `primitives`, `materials` and `textures` are now
+  compared, not only type-checked. `checked` lists the budget checks. The
+  CLI takes `ok` from the report and prints warnings on stderr.
+- `outline-doctor`: the report gains `checked`, `unchecked` and `warnings`.
+  `unchecked` includes `triangulation-cause` when the compiler also rejected
+  a contour that already has listed issues. The SVG says when its legend
+  lists only 18 edges.
+
 ### Shared envelope
 - `route-clearance`, `character-silhouette`, `premiumGate`, `buildLODs`,
   `batchMeshes`, `retargetMotion` and `bake` reports gain `ok`, `checked`,

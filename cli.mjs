@@ -2,7 +2,7 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {decodePng,encodePng} from './atlas/png.mjs';
-import {applyFacePatch,buildAsync,buildLODs,unwrap,transferWeights,plantFeet,retargetMotion,batchMeshes,adorn,buildBeatClip,reviewMotion,directGaze,followGrips,bridgePoses,diffFaces,diffFinishes,views} from './dist/index.js';
+import {applyFacePatch,buildAsync,buildLODs,unwrap,transferWeights,plantFeet,retargetMotion,batchMeshes,adorn,adornWithReport,buildBeatClip,reviewMotion,directGaze,followGrips,bridgePoses,diffFaces,diffFinishes,views} from './dist/index.js';
 const args=process.argv.slice(2), flag=args.includes('--strict'), instancing=args.includes('--instancing')?'auto':'off';
 const rest=args.filter(a=>a!=='--strict'&&a!=='--instancing');
 const usage='Usage: meshmint --version\n       meshmint <recipe.json> <output-directory> [--strict] [--instancing]\n       meshmint optimize <recipe.json>\n       meshmint ship-check <recipe.json> <ship.json>\n       meshmint ship <recipe.json> <ship.json> <output-directory>\n       meshmint inspect <recipe.json> [--strict]\n       meshmint character-revise <recipe.json> <revision.json> <new-output-directory>\n       meshmint character-review <review.json> <new-output-directory> [--strict]\n       meshmint character-motion <recipe.json> <review.json>\n       meshmint character-style <recipe.json> <styles.json> <new-output-directory>\n       meshmint character-ink <input.png> <regions.json> <new-output-directory>\n       meshmint character-silhouette <before.png> <after.png> <review.json>\n       meshmint character-wardrobe <recipe.json> <plan.json> <new-output-directory>\n       meshmint palette-audit <recipe.json>\n       meshmint faces <recipe.json> <part-id> [face-id] [--strict]\n       meshmint patch <recipe.json> <patch.json> <next-recipe.json> [--strict]\n       meshmint atlas <recipe.json> <atlas.json> <new-output-directory> [--strict]\n       meshmint atlas-bleed <audit.json>\n       meshmint outline-doctor <recipe.json> <selector> <fresh-output-dir>\n       meshmint lod <recipe.json> <lod.json> <new-output-directory> [--strict]\n       meshmint lod-review <review.json> <fresh-output-dir> [--strict]\n       meshmint revision-check <before.glb> <after.glb> <contract.json>\n       meshmint route-check <route.json> [--strict]\n       meshmint route-clearance <asset.glb> <route.json>\n       meshmint mesh-clearance <asset.glb> <zones.json>\n       meshmint asset-fit <asset.glb> <fit.json> <new-output-directory>\n       meshmint kit-check <manifest.json>\n       meshmint kit-release <manifest.json> <new-output-directory>\n       meshmint sculpt-revise <plan.json> <patch.json> <new-output-directory>\n       meshmint paint <scene.json> <new-output-directory>\n       meshmint ink <input.png> <ink.json> <new-output-directory>\n       meshmint capture-parts <asset.glb>\n       meshmint capture <asset.glb> <shots.json> <new-output-directory> [--strict]\n       meshmint bridge <recipe.json> <bridges.json> <new-output-directory>\n       meshmint npc-profile <profile.json>\n       meshmint npc-check <profile.json> <atlas-directory> [--ship <package.json>] [--compare <new-output-directory>]\n       meshmint npc-prepare <profile.json> <actor.json> <new-output-directory>\n       meshmint sprite-preflight <atlas-directory> [budget.json]\n       meshmint sprite-equivalence <atlas-directory> <packed-manifest.json>\n       meshmint sprite-contact <atlas-directory> [review.json] <new-output-directory>\n       meshmint sprite-place <atlas-directory> <placement.json> <new-output-directory>\n       meshmint stage-pan <scene.json> <new-output-directory>\n       meshmint room <room.json> <new-output-directory> [--strict]\n       meshmint room-runtime <room.json> <new-output-directory> [--strict]\n       meshmint stage-read <scene.json> <new-output-directory> [--strict]\n       meshmint sprite-batch <batch.json> <new-output-directory> [--reuse <previous-batch-directory>]\n       meshmint sprites <asset.glb> <sprites.json> <new-output-directory> [--incremental] [--reuse <previous-directory>]\n       meshmint compare <base.glb> <revision.glb> <shots.json> <new-output-directory> [--strict]\n       meshmint unwrap <recipe.json> <unwrap.json> <new-output-directory>\n       meshmint bake <recipe.json> <bake.json> <new-output-directory> [--strict]\n       meshmint project <high.json> <low.json> <projection.json> <new-output-directory> [--strict]\n       meshmint weight-transfer <source.json> <target.json> <weights.json> <new-output-directory>\n       meshmint foot-plant <character.json> <ik.json> <new-output-directory>\n       meshmint walk-author <recipe.json> <plan.json> <new-output-directory>\n       meshmint hero-sculpt <plan.json> <new-output-directory>\n       meshmint form-build <plan.json> <new-output-directory>\n       meshmint coral-fuse <plan.json> <fusion.json> <new-output-directory>\n       meshmint form-revise <before.json> <next.json> <lock.json> <new-output-directory>\n       meshmint complex-rig <recipe.json> <plan.json> <new-output-directory>\n       meshmint retarget <source.json> <target.json> <retarget.json> <new-output-directory>\n       meshmint adorn <recipe.json> <details.json> <new-recipe.json>\n       meshmint batch <recipe.json> <batch.json> <new-output-directory>\n       meshmint grip <recipe.json> <grip.json> <new-output-directory> [--strict]\n       meshmint gaze <recipe.json> <gaze.json> <new-output-directory> [--strict]\n       meshmint beats <recipe.json> <beats.json> <new-output-directory> [--strict]\n       meshmint polish-preview <control.glb> <revised.glb> <polish.json> <new-output-directory> [--strict]\n       meshmint motion-preview <asset.glb> [comparison.glb] <preview.json> <new-output-directory>\n       meshmint motion-review <recipe.json> <review.json> [--strict]\n       meshmint poses <recipe.json> <output-directory> <clip> <time,time,...> [--strict]';
@@ -23,7 +23,7 @@ try{
   await mkdir(rest[3]);
   await writeFile(join(rest[3],'report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});
   await writeFile(join(rest[3],'outline.svg'),svg,{flag:'wx'});
-  console.log(JSON.stringify(report));if(!report.ok)process.exitCode=1;
+  emit(report);
  }
  else if(rest[0]==='asset-fit'&&rest.length===4){
   const {fitStaticAsset}=await import('./dist/asset-fit.js');
@@ -310,9 +310,9 @@ try{
  }
  else if(rest[0]==='adorn'&&rest.length===4){
   const [,file,settings,out]=rest;
-  const details=await json(settings),next=adorn(await json(file),details);
+  const details=await json(settings),{recipe:next,report}=await adornWithReport(await json(file),details);
   await writeFile(out,JSON.stringify(next,null,2)+'\n',{flag:'wx'});
-  console.log(JSON.stringify({ok:true,output:out,details:details.length}));
+  emit({...report,output:out});
  }
  else if(rest[0]==='batch'&&rest.length===4){
   const [,file,settings,out]=rest;
@@ -363,7 +363,7 @@ try{
    writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'}),
    ...views.map(view=>writeFile(join(out,view+'.svg'),preview(view),{flag:'wx'})),
   ]);
-  console.log(JSON.stringify({ok:true,output:out,...report}));
+  emit({...report,output:out});
  }
  else if(rest[0]==='form-revise'&&rest.length===5){
   const {composeGameForm}=await import('./dist/game-form.js');
@@ -439,14 +439,14 @@ try{
   const {recipe,report}=await transferWeights(await json(source),await json(target),await json(settings));
   const a=await buildAsync(recipe,{strict:flag});
   await mkdir(out);
-  const summary={...report,triangles:a.report.triangles,rigs:a.report.rigs,bytes:a.report.bytes};
+  const summary={...report,triangles:a.report.triangles,rigs:a.report.rigs,bytes:a.report.bytes,diagnostics:a.report.diagnostics};
   await Promise.all([
    writeFile(join(out,'recipe.json'),JSON.stringify(recipe,null,2)+'\n',{flag:'wx'}),
    writeFile(join(out,'model.glb'),a.glb,{flag:'wx'}),
    writeFile(join(out,'weight-report.json'),JSON.stringify(summary,null,2)+'\n',{flag:'wx'}),
    writeFile(join(out,'rest.svg'),a.preview('iso'),{flag:'wx'}),
   ]);
-  console.log(JSON.stringify({ok:true,output:out,...summary}));
+  emit({...summary,output:out});
  }
  else if(rest[0]==='project'&&rest.length===5){
   const [,high,low,request,out]=rest;
