@@ -7,8 +7,9 @@ If the project supplies a versioned NPC profile, read it with `npc-profile` befo
 
 2. **Triage before generating more.** Build `examples/starter-lantern.json` once, then write your own small recipe. Use stable part, clip, layer, and socket IDs. Give the asset a budget and an intended camera/scale.
 3. **Edit the source, not the export.** Use `schema.json` for JSON parts and `dist/index.d.ts` for the typed API. Try a small variation before authoring dozens of parts. Keep grounding, trim offsets, and the fixed game camera across variants.
-4. **Verify the requested deliverable.** Run strict compile or room checks and inspect at gameplay size. A valid GLB or a passing image check isn't an engine integration or an art-quality verdict.
-5. **Read structured errors correctly.** Successful CLI results come on stdout. Thrown errors are JSON on stderr. Some completed checks print a report to stdout but exit 1; inspect both. Reports carry `ok`, `checked`, `unchecked` and `warnings`: a pass covers only what `checked` lists, and every warning (also printed as a JSON line on stderr) names an input or target that had no effect or was missed. Use new output directories for baking/proofs.
+4. **Look after every edit.** Run `node cli.mjs preview recipe.json look-N` (a new directory each time) and open `look-N/sheet.png`: lit iso, front, right and top views, rendered on the CPU with no browser. A report that passes can still describe a wrong shape; the picture shows it. See [the preview guide](examples/PREVIEW.md).
+5. **Verify the requested deliverable.** Run strict compile or room checks and inspect at gameplay size. A valid GLB or a passing image check isn't an engine integration or an art-quality verdict.
+6. **Read structured errors correctly.** Successful CLI results come on stdout. Thrown errors are JSON on stderr. Some completed checks print a report to stdout but exit 1; inspect both. Reports carry `ok`, `checked`, `unchecked` and `warnings`: a pass covers only what `checked` lists, and every warning (also printed as a JSON line on stderr) names an input or target that had no effect or was missed. Use new output directories for baking/proofs.
 
 `node cli.mjs --help` (or [commands](docs/CLI.md)) lists the supported commands. Do not ship generated proof outputs or intermediate build folders with the SDK.
 

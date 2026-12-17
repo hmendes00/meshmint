@@ -35,6 +35,7 @@ Usage: meshmint --version
        meshmint paint <scene.json> <new-output-directory>
        meshmint ink <input.png> <ink.json> <new-output-directory>
        meshmint capture-parts <asset.glb>
+       meshmint preview <recipe.json|asset.glb> <new-output-directory> [--views front,iso,...] [--orbit N] [--elevation DEG] [--size PX] [--toon] [--outline] [--background transparent|#rrggbb]
        meshmint capture <asset.glb> <shots.json> <new-output-directory> [--strict]
        meshmint bridge <recipe.json> <bridges.json> <new-output-directory>
        meshmint npc-profile <profile.json>
@@ -82,7 +83,7 @@ Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 
 Checks and builders that report through the shared envelope (`mesh-clearance`,
 `route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
-`sculpt-texture`, `lod`, `batch`, `retarget`, `bake`) add four fields to their report:
+`sculpt-texture`, `lod`, `batch`, `retarget`, `bake`, `preview`) add four fields to their report:
 
 - `ok`: for a check, whether it passed (exit code 1 when false). A builder
   that returns has built its output, so `ok` is true and missed targets are

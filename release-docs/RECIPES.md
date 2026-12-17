@@ -2,6 +2,8 @@
 
 MeshMint exports standard GLB from editable JSON recipes or typed objects. Run `node cli.mjs recipe.json model-out --strict`. `node cli.mjs inspect recipe.json --strict` reports without making files. See [exact command syntax](CLI.md), the [JSON schema](../schema.json), and [TypeScript declarations](../dist/index.d.ts).
 
+Look at the asset after every edit: `node cli.mjs preview recipe.json look-1` writes lit PNG views (iso, front, right, top by default) and a labeled `sheet.png`, with no browser. Add `--orbit 8` for turns around Y, or `--toon --outline` for a cel look. See the [preview guide](../examples/PREVIEW.md).
+
 ## Coordinates and simple parts
 
 3D work is right-handed in meters, +X right, +Y up, +Z front. Nodes accept optional `at`, degrees `rotate` in X/Y/Z order, and positive `scale`. Start with a few named parts and materials before adding details.

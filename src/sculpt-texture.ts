@@ -1,11 +1,12 @@
 import type {AtlasPixels} from './atlas.js';
-import {encodeMap,interp,interp3,normalBasis,type BakeCodec} from './bake.js';
-import {RecipeError,type Compiled,type Mesh} from './compile.js';
-import {bounds,cross,dot,minus,plus,times,unit} from './geometry.js';
+import {encodeMap,type BakeCodec} from './bake.js';
+import {RecipeError,type Mesh} from './compile.js';
+import {bounds,cross,dot,minus} from './geometry.js';
 import {makeGLB} from './glb.js';
 import {buildHeroSculptScene,type HeroSculptPlan,type HeroSculptReport} from './hero-sculpt.js';
 import {outcome,type OutcomeWarning} from './outcome.js';
 import {projectSceneNormals} from './project.js';
+import {rasterize,readRasterScene} from './raster.js';
 import type {Bounds,V3} from './types.js';
 
 /** Bake one sculpt plan to a UV-mapped, normal-mapped low mesh: the low level carries the shape, a finer level the detail. */
@@ -96,36 +97,14 @@ function audit(m:Mesh,materials:readonly {name:string}[]){
  for(const n of edges.values())if(n===1)boundaryEdges++;else if(n!==2)nonManifoldEdges++;
  return {materials:names,primitives:Object.keys(names).length,topology:{components:new Set([...used].map(find)).size,boundaryEdges,nonManifoldEdges,degenerateTriangles}};
 }
-const linear=(x:number)=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
-const srgbByte=(x:number)=>Math.round(255*(x<=.0031308?x*12.92:1.055*Math.min(1,x)**(1/2.4)-.055));
-/** Front-view panels (+Z toward the viewer), lit per pixel; a panel with a map perturbs its normals by it. */
-function previewPanels(panels:{scene:Compiled;map?:AtlasPixels}[],box:Bounds,size:number):AtlasPixels{
- const width=size*panels.length,rgba=new Uint8Array(width*size*4),light=unit([-.45,.55,.7]);
- for(let i=0;i<rgba.length;i+=4)rgba.set([38,42,50,255],i);
- const span=Math.max(box.size[0],box.size[1])*1.12,cx=(box.min[0]+box.max[0])/2,cy=(box.min[1]+box.max[1])/2;
- panels.forEach(({scene,map},k)=>{
-  const m=scene.meshes[0],depth=new Float32Array(size*size).fill(-Infinity),P=m.positions;
-  const albedo=scene.materials.map(x=>[1,3,5].map(i=>linear(parseInt(x.color.slice(i,i+2),16)/255)) as unknown as V3);
-  const screen=(i:number)=>[(P[3*i]-cx)/span*size+size/2,size/2-(P[3*i+1]-cy)/span*size,P[3*i+2]];
-  for(let j=0;j<m.indices.length;j+=3){
-   const ids=[m.indices[j],m.indices[j+1],m.indices[j+2]],[a,b,c]=ids.map(screen);
-   const det=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);if(!det)continue;
-   const base=albedo[m.triangleMaterials?.[j/3]??m.material];
-   for(let y=Math.max(0,Math.ceil(Math.min(a[1],b[1],c[1])-.5));y<=Math.min(size-1,Math.floor(Math.max(a[1],b[1],c[1])-.5));y++)
-    for(let x=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0])-.5));x<=Math.min(size-1,Math.floor(Math.max(a[0],b[0],c[0])-.5));x++){
-     const px=x+.5,py=y+.5,wa=((b[0]-px)*(c[1]-py)-(b[1]-py)*(c[0]-px))/det,wb=((c[0]-px)*(a[1]-py)-(c[1]-py)*(a[0]-px))/det,w:V3=[wa,wb,1-wa-wb];
-     if(Math.min(...w)<-1e-9)continue;
-     const z=a[2]*w[0]+b[2]*w[1]+c[2]*w[2];if(z<=depth[y*size+x])continue;depth[y*size+x]=z;
-     let n=unit(interp3(m.normals,ids,w,3));
-     if(map&&m.tangents&&m.uvs){
-      const tx=Math.min(map.width-1,Math.floor(interp(m.uvs,ids,w,0,2)*map.width)),ty=Math.min(map.height-1,Math.floor(interp(m.uvs,ids,w,1,2)*map.height));
-      const t=[0,1,2].map(q=>map.rgba[4*(ty*map.width+tx)+q]/127.5-1),f=normalBasis(n,interp3(m.tangents,ids,w,4),interp(m.tangents,ids,w,3,4));
-      n=unit(plus(plus(times(f[0],t[0]),times(f[1],t[1])),times(n,t[2])));
-     }
-     const lum=.16+.84*Math.max(0,dot(n,light)),tint=m.colors?interp3(m.colors,ids,w,3):[1,1,1];
-     rgba.set([0,1,2].map(q=>srgbByte(base[q]*tint[q]*lum)),4*(y*width+k*size+x));
-    }
-  }
+/** Front-view panels (+Z toward the viewer) side by side, lit by the shared CPU rasterizer. */
+function previewPanels(panels:Uint8Array[],box:Bounds,size:number,codec:BakeCodec):AtlasPixels{
+ const width=size*panels.length,rgba=new Uint8Array(width*size*4),span=Math.max(box.size[0],box.size[1])*1.12;
+ const target:V3=[(box.min[0]+box.max[0])/2,(box.min[1]+box.max[1])/2,(box.min[2]+box.max[2])/2];
+ const camera={position:[target[0],target[1],box.max[2]+span] as V3,target,orthoHeight:span};
+ panels.forEach((glb,k)=>{
+  const p=rasterize(readRasterScene(glb,codec),camera,{width:size,height:size,background:'#262a32',ambient:.16,key:.84,light:[-.45,.55,.7]});
+  for(let y=0;y<size;y++)rgba.set(p.rgba.subarray(4*y*size,4*(y+1)*size),4*(y*width+k*size));
  });
  return {width,height:size,rgba};
 }
@@ -224,7 +203,6 @@ export async function textureHeroSculpt(plan:HeroSculptPlan,request:SculptTextur
   normalMap:{resolution:uv.resolution,interiorPixels:texels.coverage.interiorPixels,gutterPixels:texels.coverage.gutterPixels,subTexelTriangles:texels.skippedTriangles,unbakedTriangles:unbaked,
    tiltThresholdDegrees:tiltDegrees,tiltedPercent:100*tilted/pair.hits,meanTiltDegrees:sum/pair.hits,maxTiltDegrees:max,bytes:png.length},
   glbBytes:glb.length};
- const finalScene={...scene,meshes};
- const preview=codec.encode(previewPanels([{scene:fine.scene},{scene:finalScene},{scene:finalScene,map:texels.maps.normal}],box,320));
+ const preview=codec.encode(previewPanels([makeGLB(fine.scene),makeGLB({...scene,meshes}),glb],box,320,codec));
  return {glb,normal:png,mask,preview,report};
 }

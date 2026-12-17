@@ -4,7 +4,7 @@ import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {decodePng,encodePng} from '../atlas/png.mjs';
-import {RecipeError} from '../dist/index.js';
+import {RecipeError,rasterize,readRasterScene} from '../dist/index.js';
 
 const fail=(path,message)=>{throw new RecipeError([{code:'LOD_REVIEW',path,message,severity:'error'}]);};
 const assert=(x,p,m)=>{if(!x)fail(p,m);};
@@ -134,6 +134,31 @@ function overlay(a,b,regions,alpha){
  return encodePng({width,height,rgba});
 }
 
+// The same paired capture folder as Chromium source mode, drawn by the CPU rasterizer: alpha coverage only.
+async function cpuCapture(assets,shot,out){
+ const views=[],issues=[],scenes=assets.map(b=>readRasterScene(b));
+ // A 2x2 supersample per pixel, as long as one frame stays within 4,194,304 samples.
+ const supersample=shot.width*shot.height<=1_048_576?2:1;
+ await mkdir(out);
+ for(const v of shot.views){
+  const frames=scenes.map(s=>rasterize(s,{position:v.position,target:v.target,orthoHeight:v.orthoHeight,near:v.near,far:v.far},{width:shot.width,height:shot.height,supersample}));
+  const stats=frames.map(({rgba})=>{
+   let foreground=0;const sides={left:0,right:0,top:0,bottom:0};
+   for(let i=0;i<shot.width*shot.height;i++)if(rgba[i*4+3]>16){
+    foreground++;const x=i%shot.width,y=(i/shot.width)|0;
+    if(x===0)sides.left++;if(x===shot.width-1)sides.right++;if(y===0)sides.top++;if(y===shot.height-1)sides.bottom++;
+   }
+   return {foreground,sides};
+  });
+  if(!stats[0].foreground||!stats[1].foreground)issues.push({code:'EMPTY',view:v.id});
+  const touched=Object.keys(stats[0].sides).filter(k=>stats[0].sides[k]||stats[1].sides[k]).filter(k=>!(v.crop??[]).includes(k));
+  if(touched.length)issues.push({code:'TOUCHES_FRAME',view:v.id,edges:touched});
+  await Promise.all(frames.map((f,i)=>writeFile(join(out,v.id+(i?'-revision':'-base')+'.png'),encodePng(f),{flag:'wx'})));
+  views.push({id:v.id,foreground:stats[0].foreground,revisionForeground:stats[1].foreground});
+ }
+ await writeFile(join(out,'capture-report.json'),JSON.stringify({renderer:'meshmint-cpu',supersample,width:shot.width,height:shot.height,views,issues}),{flag:'wx'});
+}
+
 export async function lodReview(planFile,out,strict=false){
  const p='$review',plan=await json(planFile,128*1024,p);
  object(plan,['capture','source','candidate','alpha','minIoU','views','maxTriangles'],p);
@@ -150,10 +175,12 @@ export async function lodReview(planFile,out,strict=false){
  const regionCount=plan.views.reduce((n,v)=>n+(Array.isArray(v.openings)?v.openings.length:0)+(Array.isArray(v.landmarks)?v.landmarks.length:0),0);
  assert(regionCount>0,p+'.views','Protect at least one opening or landmark; a global score alone cannot prove a local feature.');
  assert(plan.maxTriangles===undefined||integer(plan.maxTriangles,1,Number.MAX_SAFE_INTEGER),p+'.maxTriangles','Expected a positive triangle limit.');
- let capture,candidate,scratch,bytes;
+ let capture,candidate,scratch,bytes,cpu=false;
  try{
   if(plan.source!==undefined){
-   object(plan.source,['base','candidate','shots'],p+'.source');
+   object(plan.source,['base','candidate','shots','renderer'],p+'.source');
+   assert(plan.source.renderer===undefined||['chromium','cpu'].includes(plan.source.renderer),p+'.source.renderer','Use chromium (default) or cpu.');
+   cpu=plan.source.renderer==='cpu';
    assert(plan.candidate===undefined,p+'.candidate','In source mode, use source.candidate.');
    const base=await inside(dir,plan.source.base,p+'.source.base','.glb');
    candidate=await inside(dir,plan.source.candidate,p+'.source.candidate','.glb');
@@ -161,6 +188,7 @@ export async function lodReview(planFile,out,strict=false){
    const renderer=await import('./command.mjs');
    const rawShot=await json(shots,128*1024,p+'.source.shots'),config=renderer.validateShot(rawShot);
    assert(config.stage==='transparent'&&config.views.every(v=>v.position&&v.target&&v.orthoHeight),p+'.source.shots','Use transparent, fixed orthographic gameplay cameras.');
+   assert(!cpu||config.views.every(v=>!v.pose)&&!config.masks,p+'.source.shots','The cpu renderer draws the rest pose without part masks. Remove pose and masks, or use the chromium renderer.');
    assert(config.width<=2048&&config.height<=2048&&config.width*config.height<=2_100_000&&2*config.width*config.height*config.views.length<=8_500_000,p+'.source.shots','Gameplay frames exceed the paired LOD review pixel budget.');
    scratch=await mkdtemp(join(tmpdir(),'meshmint-lod-review-'));
    capture=join(scratch,'paired');
@@ -170,7 +198,8 @@ export async function lodReview(planFile,out,strict=false){
     writeFile(ref,await file(base,8*1024*1024,p+'.source.base'),{flag:'wx'}),
     writeFile(revision,bytes,{flag:'wx'}),writeFile(configFile,JSON.stringify(rawShot),{flag:'wx'})
    ]);
-   await renderer.capture([ref,revision],configFile,capture);
+   if(cpu)await cpuCapture([await readFile(ref),bytes],config,capture);
+   else await renderer.capture([ref,revision],configFile,capture);
   }else{
    capture=await inside(dir,plan.capture,p+'.capture');
    if(plan.candidate!==undefined)candidate=await inside(dir,plan.candidate,p+'.candidate','.glb');
@@ -209,7 +238,7 @@ export async function lodReview(planFile,out,strict=false){
    }
    result.push(analyzed.row);issues.push(...analyzed.warnings);
   }
-  const pass=issues.length===0,value={format:'meshmint.lod-review.v1',ok:!strict||pass,pass,alpha,geometry,views:result,issues};
+  const pass=issues.length===0,value={format:'meshmint.lod-review.v1',ok:!strict||pass,pass,alpha,...(cpu?{renderer:'cpu'}:{}),geometry,views:result,issues};
   await mkdir(out);
   for(const [name,image] of images)await writeFile(join(out,name),image,{flag:'wx'});
   await writeFile(join(out,'lod-review.json'),JSON.stringify(value,null,2)+'\n',{flag:'wx'});

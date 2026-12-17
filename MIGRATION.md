@@ -6,6 +6,29 @@ reports know what to expect.
 
 ## Unreleased
 
+### preview (new)
+- New command `preview <recipe.json|asset.glb> <new-output-directory>
+  [--views ...] [--orbit N] [--elevation DEG] [--size PX] [--toon] [--outline]
+  [--background ...]` renders lit PNG views and a `sheet.png` on the CPU, with
+  no browser, and prints its report in the shared envelope. New warning codes:
+  `PREVIEW_EMPTY`, `PREVIEW_TOUCHES_FRAME`, `PREVIEW_TEXTURE_SKIPPED`,
+  `PREVIEW_PRIMITIVE_SKIPPED`, `PREVIEW_MORPH_IGNORED`,
+  `PREVIEW_SUPERSAMPLE_REDUCED`; new error code `PREVIEW`.
+- The package exports `renderPreview`, `rasterize`, `readRasterScene` and
+  `previewViews`.
+
+### sculpt-texture
+- `preview.png` is drawn by the shared CPU rasterizer and is now antialiased.
+  Its size, camera, light and panels are unchanged, but its bytes differ.
+  `model.glb`, `normal.png`, `hit-mask.png` and `report.json` are unchanged.
+
+### lod-review
+- Source plans accept `source.renderer`: `"chromium"` (default, unchanged
+  output) or `"cpu"`, which renders without a browser. CPU reports gain
+  `"renderer":"cpu"`, and shot files with `pose` or `masks` are refused in
+  that mode. Any other value is a `LOD_REVIEW` error at
+  `$review.source.renderer`.
+
 ### Output bytes
 - Every GLB's `asset.generator` is now `MeshMint <version>` (was the fixed
   string `MeshMint 0.10`). Geometry, materials and animation bytes are

@@ -171,6 +171,15 @@ try{
  await writeFile(join(cwd,'paired-lod','capture-report.json'),JSON.stringify({width:8,height:8,views:[{id:'front'}]}));
  await writeFile(join(cwd,'lod-plan.json'),JSON.stringify({capture:'paired-lod',views:[{id:'front',openings:[{id:'eye',rect:[3,3,1,1],minPixels:1,minRetained:1}]}]}));
  assert.equal(JSON.parse(cli('lod-review','lod-plan.json','lod-checked','--strict')).pass,true);
+ const look=JSON.parse(cli('preview',join(root,'examples','starter-lantern.json'),'lantern-preview','--views','front,iso','--orbit','4','--size','96','--toon','--outline'));
+ assert.ok(look.ok&&look.views.length===6&&look.views.every(v=>v.foreground.pixels>500&&!v.foreground.edges.length));
+ assert.equal(decodePng(await readFile(join(cwd,'lantern-preview','sheet.png'))).width,look.sheet.width);
+ cli(join(root,'examples','starter-lantern.json'),'lantern-build');
+ await writeFile(join(cwd,'lod-shots.json'),JSON.stringify({width:96,height:96,stage:'transparent',lighting:'flat',views:[{id:'front',position:[0,.65,4],target:[0,.65,0],orthoHeight:1.5}]}));
+ await writeFile(join(cwd,'cpu-lod.json'),JSON.stringify({source:{base:'lantern-build/model.glb',candidate:'lantern-build/model.glb',shots:'lod-shots.json',renderer:'cpu'},
+  views:[{id:'front',landmarks:[{id:'roof',rect:[30,20,36,8]}]}]}));
+ const cpuLod=JSON.parse(cli('lod-review','cpu-lod.json','cpu-lod-checked','--strict'));
+ assert.ok(cpuLod.pass&&cpuLod.renderer==='cpu'&&cpuLod.views[0].iou===1);
 
  await writeFile(join(cwd,'outline.json'),JSON.stringify({parts:[{id:'coat',shape:'extrude',outline:'M 0 0 L 1 0 L 1 1 L 0 1 Z',depth:.1}]}));
  const outline=JSON.parse(cli('outline-doctor','outline.json','coat','coat-outline'));
@@ -334,5 +343,5 @@ try{
  const paint=views.bind(npcSprite);
  assert.equal(paint(step),views.textureAt('idle'));assert.equal(npcSprite.texture.source,source);views.destroy();
  for(const entry of ['INK-NPC.md','ROOM-HANDOFF.md']) assert.ok((await readFile(join(root,'examples',entry))).length>100);
- console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
+ console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','cpu-preview','cpu-lod-review','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
 }finally{await rm(cwd,{recursive:true,force:true});}

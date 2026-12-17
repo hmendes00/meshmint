@@ -81,6 +81,32 @@ the exact candidate bytes whose triangles are counted and records their SHA-256.
 Counting covers triangle-list, strip or fan primitives in the active glTF scene,
 once per mesh node; GPU instancing is rejected by this audit.
 
+### Review without a browser
+
+Source mode renders through Chromium by default, so it needs
+`MESHMINT_CHROME`, and sandboxed agent hosts often also need
+`MESHMINT_CHROME_NO_SANDBOX=1`. Add `"renderer":"cpu"` to `source` to draw both
+GLBs with MeshMint's CPU rasterizer instead:
+
+```json
+"source": {"base": "lod0/model.glb", "candidate": "lod1/model.glb",
+           "shots": "game-cameras.json", "renderer": "cpu"}
+```
+
+The same alpha masks, global IoU, opening and landmark checks run on the result,
+and the report gains `"renderer":"cpu"`. Only coverage is measured, so shot
+lighting does not matter. The CPU renderer draws the rest pose: views with a
+`pose` and shot files with `masks` are refused. Frames up to 1,048,576 pixels
+use 4 samples per pixel in the rotated-grid pattern GPUs use for 4× MSAA;
+larger frames use 1.
+
+Against Chromium on the starter lantern and its `sides: 4` LOD at 256 px, the
+two renderers agree to within 0.001 IoU per view and give the same issues
+(see [the preview guide](PREVIEW.md) for the per-view mask comparison).
+Opening and landmark rectangles a few pixels wide can still differ by a pixel
+row between renderers, so pick rectangles from renders made with the renderer
+you review with.
+
 For existing paired renders, replace `source` with `"capture":"paired"`.
 The command reads the capture report and the registered `*-base.png` and
 `*-revision.png` images. It runs without Chromium in this mode. If using

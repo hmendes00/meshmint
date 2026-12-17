@@ -206,3 +206,4 @@ export {coralGrowth,type CoralGrowthOptions,type CoralRoot,type CoralFork,type C
 export {composeGameForm,type GameFormPlan,type FormEntry} from './game-form.js';
 export {fuseCoralForm,type CoralFusionSettings} from './coral-fuse.js';
 export {planExport,type ExportStrategy,type StrategyCost} from './optimize.js';
+export {renderPreview,rasterize,readRasterScene,previewViews,type PreviewOptions,type PreviewView,type PreviewCamera,type PreviewImage,type RasterCamera,type RasterOptions,type RasterScene} from './raster.js';
