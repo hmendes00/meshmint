@@ -154,3 +154,28 @@ test('reject clipping, ambiguous input and unbounded efforts',()=>{
  assert.throws(()=>buildHeroSculpt(plan([b],{finish:[{id:'x',material:'missing',at:[0,0,0],radii:[1,1,1]}]})),/Unknown palette key/);
  assert.throws(()=>buildHeroSculpt(plan(Array.from({length:38},(_,i)=>({...b,id:'copy'+i})),{levels:[96]})),/exceeds 30 million/);
 });
+test('every brush reports whether it changes the extracted surface',()=>{
+ const brushes=[sphere('body',[0,0,0],.6),sphere('cheek',[.45,0,.3],.2,{blend:.05}),
+  // speck sits at the center of a level-30 grid cell (spacing 2.8/31 m), so no sample lands inside it.
+  sphere('buried',[0,0,0],.2),sphere('speck',[.9935,.9935,.9935],.012),sphere('hollow',[0,0,0],.1,{op:'carve'})];
+ const r=buildHeroSculpt(plan(brushes,{levels:[30]}));
+ const status=Object.fromEntries(r.report.brushes.map(b=>[b.id,b.status]));
+ assert.deepEqual(status,{body:'visible',cheek:'visible',buried:'no-effect',speck:'no-effect',hollow:'visible'});
+ assert.deepEqual(r.report.warnings.map(w=>[w.code,w.brush,w.path]),[['SCULPT_NO_EFFECT','buried','$.brushes.2'],['SCULPT_NO_EFFECT','speck','$.brushes.3']]);
+ assert.match(r.report.warnings[1].message,/grid spacing/);
+ // Ground truth: removing a no-effect brush leaves the GLB byte-identical; removing a visible one does not.
+ const without=id=>buildHeroSculpt(plan(brushes.filter(b=>b.id!==id),{levels:[30]})).glb;
+ assert.deepEqual(without('buried'),r.glb);
+ assert.deepEqual(without('speck'),r.glb);
+ assert.notDeepEqual(without('cheek'),r.glb);
+ assert.notDeepEqual(without('hollow'),r.glb);
+});
+test('a level over the work limit falls back to the next level instead of failing',()=>{
+ const brushes=[sphere('body',[0,0,0],.6)];
+ const r=buildHeroSculpt(plan(brushes,{levels:[90,24],maxFieldEvaluations:100000}));
+ assert.equal(r.report.level,24);
+ assert.equal(r.report.tries[0].skipped,'work-limit');
+ assert.ok(r.report.tries[0].fieldEvaluations>100000);
+ assert.deepEqual(r.glb,buildHeroSculpt(plan(brushes,{levels:[24],maxFieldEvaluations:100000})).glb);
+ assert.throws(()=>buildHeroSculpt(plan(brushes,{levels:[90,80],maxFieldEvaluations:100000})),/Level 80 needs .* field evaluations/);
+});

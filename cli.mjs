@@ -387,6 +387,7 @@ try{
    writeFile(join(out,'model.glb'),glb,{flag:'wx'}),
    writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'}),
   ]);
+  for(const w of report.warnings)console.error(JSON.stringify({...w,severity:'warning'}));
   console.log(JSON.stringify({...report,ok:true,output:out}));
  }
  else if(rest[0]==='complex-rig'&&rest.length===4){

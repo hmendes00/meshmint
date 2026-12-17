@@ -175,5 +175,16 @@ export function checkRevision(before:Uint8Array,next:Uint8Array, options:Revisio
   }
   for(const k of nextTracks.keys())add('TRACK_ADDED',k,'Animation channel was added.');
  }
- return {pass:issues.length===0,issues,before:a,after:b};
+ // Say what this run did not compare, so a pass is never read as broader than it is.
+ const checked:string[]=['markers','clips',...keys.filter(k=>budget[k]!==undefined).map(k=>'budget.'+k)];
+ const unchecked:{area:string;reason:string;enable?:string}[]=[];
+ const animated=a.clips.length||b.clips.length;
+ if(options.exactMotion===true)checked.push('animation-curves');
+ else if(animated)unchecked.push({area:'animation-curves',reason:'Clip names, timeline bounds and loop mode were compared; keyframe times and values were not.',enable:'exactMotion: true'});
+ const unbudgeted=keys.filter(k=>budget[k]===undefined);
+ if(unbudgeted.length)unchecked.push({area:'budget',reason:'No limit given for '+unbudgeted.join(', ')+'.',enable:'budget: {'+unbudgeted.map(k=>k+': <max>').join(', ')+'}'});
+ if(!a.markers.length&&!a.clips.length)unchecked.push({area:'interface',reason:'The base asset has no sockets, colliders or clips, so there was no interface to protect.'});
+ unchecked.push({area:'geometry',reason:'Mesh shape and protected regions are not compared by this contract. Use sculpt revision locks, face diffs or a rendered compare.'},
+  {area:'materials',reason:'Material, color and texture changes are not compared by this contract.'});
+ return {pass:issues.length===0,issues,checked,unchecked,before:a,after:b};
 }

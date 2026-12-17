@@ -82,6 +82,19 @@ and in an independent engine import before shipping.
   not requested triangle counts. Finer features can disappear at lower tiers;
   inspect the chosen bake, especially small eyes, scars and horn tips. If none
   fits, change the plan; the builder never silently breaks the budget.
+  A level that would exceed `maxFieldEvaluations` is skipped like a level
+  over budget (`"skipped":"work-limit"` in `tries`), so a fine first level
+  can fall back to a coarser one. The build fails with `SCULPT_WORK` only
+  when every listed level is over the work limit.
+- **Confirm every brush landed:** `report.brushes` lists each brush with
+  `status` `visible` or `no-effect` for the chosen level, measured on the
+  sampled grid before any decimation. `no-effect` means the exported mesh
+  is identical with or without that brush: it is buried in other volumes,
+  removed by a later carve or mask, or falls between grid samples. Each one
+  also appears in `report.warnings` as `SCULPT_NO_EFFECT` (and on stderr
+  from the CLI). Enlarge or move the brush, or list a finer level first.
+  A brush with only a handful of `affectedSamples` is barely visible;
+  inspect it in a render before relying on it.
 - **Keep a fine carve under a lower triangle cap:** add
   `"decimate":{"maxError":0.006}` and try a higher `levels` grid first.
   This uses the bundled WebAssembly mesh reducer after extraction. The

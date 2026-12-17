@@ -41,3 +41,15 @@ test('strict input, inclusive tangency and failure on nonstatic exports',()=>{
  const truncated=exact.subarray(0,exact.length-2);
  assert.throws(()=>auditMeshClearance(truncated,corridor),/self-contained/);
 });
+test('a zone wholly inside solid art fails even though no triangle crosses it',()=>{
+ const g=asset([box('block',[2,2,2],[0,1,0])]);
+ const r=auditMeshClearance(g,{zones:[{id:'buried',min:[-.3,.7,-.3],max:[.3,1.3,.3]},{id:'open air',min:[1.5,.5,-.3],max:[2.5,1.5,.3]}]});
+ assert.equal(r.ok,false);
+ assert.deepEqual(r.zones.map(z=>[z.id,z.hitTriangles,z.enclosed]),[['buried',0,true],['open air',0,false]]);
+ assert.equal(r.zones[0].windingNumber,1);
+ assert.equal(r.zones[1].windingNumber,0);
+ // A doorway corridor through an open frame stays clear.
+ const door=auditMeshClearance(asset(sides),corridor);
+ assert.equal(door.ok,true);
+ assert.equal(door.zones[0].enclosed,false);
+});

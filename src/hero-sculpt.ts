@@ -259,18 +259,37 @@ function setup(plan:HeroSculptPlan) {
  });
  const meshId=doc.id===undefined?'sculpt':id(doc.id,'$.id');
  if(typeof doc.name!=='string'||!doc.name.trim()||doc.name.length>100)err('SCULPT_NAME','$.name','Provide a name, 1 through 100 characters.');
- return {min,max,dims,field,levels,maxTriangles,meshId,base,finishes,materialNames,work,tint,workLimit,decimateError,protect};
+ return {min,max,dims,field,ops,brushNames:[...brushes],reliefField,levels,maxTriangles,meshId,base,finishes,materialNames,work,tint,workLimit,decimateError,protect};
 }
 // The same body diagonal and face diagonals are used in every cell. Edge IDs are global
 // lattice endpoints, including interior tetrahedral edges. This avoids cracks and unwelded normals.
 const tets=[[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
+function gridCells(s:ReturnType<typeof setup>,level:number):[number,number,number]{
+ const long=Math.max(...s.dims),cells=(a:number)=>Math.max(3,Math.ceil(level*a/long));return [cells(s.dims[0]),cells(s.dims[1]),cells(s.dims[2])];
+}
+function fieldEvaluations(s:ReturnType<typeof setup>,level:number){
+ const [nx,ny,nz]=gridCells(s,level);return (nx+1)*(ny+1)*(nz+1)*s.work;
+}
+function workLimitError(s:ReturnType<typeof setup>,level:number):never{
+ return err('SCULPT_WORK','$.levels',`Level ${level} needs ${fieldEvaluations(s,level)} field evaluations and exceeds ${s.workLimit===30_000_000?'30 million':s.workLimit} allowed; simplify brushes, lower the level or raise maxFieldEvaluations within its hard limit.`);
+}
 function extract(s:ReturnType<typeof setup>,level:number){
- const {min,dims,field}=s,long=Math.max(...dims),[nx,ny,nz]=dims.map(a=>Math.max(3,Math.ceil(level*a/long))),sx=nx+1,sy=ny+1,sz=nz+1,xy=sx*sy;
- if(sx*sy*sz*s.work>s.workLimit)err('SCULPT_WORK','$.levels',`Level ${level} needs ${sx*sy*sz*s.work} field evaluations and exceeds ${s.workLimit===30_000_000?'30 million':s.workLimit} allowed; simplify brushes, lower the level or raise maxFieldEvaluations within its hard limit.`);
+ const {min,dims,ops,reliefField}=s,[nx,ny,nz]=gridCells(s,level),sx=nx+1,sy=ny+1,sz=nz+1,xy=sx*sy,count=ops.length;
+ // (sample, brush) pairs where a later brush flips the running inside/outside state; see brushEffects().
+ const flips:number[]=[];
+ if(fieldEvaluations(s,level)>s.workLimit)workLimitError(s,level);
  const [dx,dy,dz]=[dims[0]/nx,dims[1]/ny,dims[2]/nz],step=Math.min(dx,dy,dz),epsilon=step*1e-6;
  const samples=new Float64Array(xy*sz);
  for(let z=0,j=0;z<=nz;z++)for(let y=0;y<=ny;y++)for(let x=0;x<=nx;x++,j++){
-   const d=field(min[0]+dx*x,min[1]+dy*y,min[2]+dz*z);
+   // Same arithmetic as setup().field, unrolled to record sign flips without a second pass.
+   const px=min[0]+dx*x,py=min[1]+dy*y,pz=min[2]+dz*z,r=reliefField?reliefField(px,py,pz):0;
+   let fold=Infinity;
+   for(let i=0;i<count;i++){
+    const next=ops[i](px,py,pz,fold);
+    if(i&&next!==fold&&(fold+r<0)!==(next+r<0))flips.push(j,i);
+    fold=next;
+   }
+   const d=reliefField?fold+r:fold;
    // Break exact-on-sample ties consistently (outside). Don't quantize the whole field.
    samples[j]=d===0?epsilon:d;
    if((x===0||x===nx||y===0||y===ny||z===0||z===nz)&&d<=0)
@@ -313,13 +332,17 @@ function extract(s:ReturnType<typeof setup>,level:number){
    }
   }
  }
- return {pts,indices,grid:[nx,ny,nz] as V3,step};
+ return {pts,indices,grid:[nx,ny,nz] as V3,step,samples,flips};
 }
 export type HeroSculptReport= {
  name:string; id:string; level:number; grid:V3; positions:number; triangles:number; bounds:Bounds;
- primitives:number; materials:Record<string,number>; tries:{level:number;triangles:number;extractedTriangles?:number;estimatedError?:number;retainedTopology?:boolean;protectionPasses?:number;lockedVertices?:number;skipped?:'invalid-extraction'}[];
+ primitives:number; materials:Record<string,number>; tries:{level:number;triangles:number;extractedTriangles?:number;estimatedError?:number;retainedTopology?:boolean;protectionPasses?:number;lockedVertices?:number;skipped?:'invalid-extraction'|'work-limit';fieldEvaluations?:number}[];
  finishMode?:'tint'; blendedVertices?:number;
  topology:{components:number;boundaryEdges:number;nonManifoldEdges:number;degenerateTriangles:number};
+ /** Per-brush contribution to the sampled grid of the chosen level, before any decimation. */
+ brushes:SculptBrushEffect[];
+ /** SCULPT_NO_EFFECT for every brush that leaves the extracted surface unchanged. */
+ warnings:{code:'SCULPT_NO_EFFECT';path:string;brush:string;message:string}[];
 };
 /** Compile a bounded procedural sculpt directly to a deterministic indexed, untextured glTF mesh. */
 export function buildHeroSculpt(plan:HeroSculptPlan){
@@ -399,10 +422,58 @@ function compactCandidate(mesh:ReturnType<typeof extract>,kernel:SculptSimplifie
  }
  return {...mesh,pts,indices,estimatedError,retainedTopology,protectionPasses,lockedVertices};
 }
+// Lattice offsets joined by an edge of the fixed tetrahedral split used in extract().
+const tetNeighbors:V3[]=([[1,0,0],[0,1,0],[0,0,1],[1,1,0],[0,1,1],[1,0,1],[1,1,1]] as V3[]).flatMap(([a,b,c]):V3[]=>[[a,b,c],[-a,-b,-c]]);
+export type SculptBrushEffect={id:string;affectedSamples:number;flippedSamples:number;status:'visible'|'no-effect'};
+/**
+ * Measure what each brush contributes to the sampled grid that produced the mesh.
+ * A brush is visible when removing it would flip a sample's inside/outside state
+ * or move a sample that lies on a surface-crossing edge. Otherwise the extracted
+ * surface is identical with or without it: it is buried, carved away by a later
+ * brush, masked out, or smaller than the grid spacing.
+ */
+function brushEffects(s:ReturnType<typeof setup>,level:number,samples:Float64Array,flips:readonly number[]):SculptBrushEffect[]{
+ const [nx,ny,nz]=gridCells(s,level),sx=nx+1,xy=sx*(ny+1),{min,dims,ops,reliefField}=s;
+ const [dx,dy,dz]=[dims[0]/nx,dims[1]/ny,dims[2]/nz],epsilon=Math.min(dx,dy,dz)*1e-6,n=ops.length;
+ const surface=new Uint8Array(samples.length);
+ for(let z=0,j=0;z<=nz;z++)for(let y=0;y<=ny;y++)for(let x=0;x<=nx;x++,j++){
+  for(const [ox,oy,oz] of tetNeighbors){
+   const a=x+ox,b=y+oy,c=z+oz;
+   if(a<0||b<0||c<0||a>nx||b>ny||c>nz)continue;
+   if((samples[j]<0)!==(samples[c*xy+b*sx+a]<0)){surface[j]=1;break;}
+  }
+ }
+ const affected=new Array<number>(n).fill(0),flipped=new Array<number>(n).fill(0),pre=new Float64Array(n+1);
+ // Re-evaluate sample j without brush i and compare with the extracted value.
+ const probe=(j:number,only?:number)=>{
+  const px=min[0]+dx*(j%sx),py=min[1]+dy*Math.floor(j%xy/sx),pz=min[2]+dz*Math.floor(j/xy),r=reliefField?reliefField(px,py,pz):0,final=samples[j];
+  pre[0]=Infinity;
+  for(let i=0;i<n;i++)pre[i+1]=ops[i](px,py,pz,pre[i]);
+  for(let i=only??0;i<(only===undefined?n:only+1);i++){
+   if(pre[i+1]===pre[i])continue;
+   let w=pre[i];
+   for(let k=i+1;k<n;k++)w=ops[k](px,py,pz,w);
+   w=reliefField?w+r:w;
+   if(w===0)w=epsilon;
+   if((w<0)!==(final<0)){flipped[i]++;affected[i]++;}
+   else if(surface[j]&&w!==final)affected[i]++;
+  }
+ };
+ // Surface samples: any brush that changes their value moves the mesh. Elsewhere
+ // only a sign change matters, and removing brush i can only change a sign where
+ // brush i itself flipped it while sampling (recorded in flips).
+ for(let j=0;j<samples.length;j++)if(surface[j])probe(j);
+ for(let f=0;f<flips.length;f+=2)if(!surface[flips[f]])probe(flips[f],flips[f+1]);
+ return s.brushNames.map((id,i)=>({id,affectedSamples:affected[i],flippedSamples:flipped[i],status:affected[i]?'visible':'no-effect'}));
+}
 function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:SculptSimplifier,placement?:Transform&{ground?:boolean}):{glb:Uint8Array;report:HeroSculptReport;preview:(view?:View,width?:number)=>string}{
  const tries:HeroSculptReport['tries']=[];
  let mesh:ReturnType<typeof extract>|undefined,level=0;
  for(const q of s.levels){
+   // A tier over the work limit is skipped like any other unusable tier, so a
+   // finer first level can fall back to the coarser levels listed after it.
+   const evaluations=fieldEvaluations(s,q);
+   if(evaluations>s.workLimit){tries.push({level:q,triangles:0,skipped:'work-limit',fieldEvaluations:evaluations});continue;}
    const raw=extract(s,q),extractedTriangles=raw.indices.length/3;
    const topology=meshTopology(raw.indices,raw.pts);
    if(topology.bad.size){
@@ -414,8 +485,12 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
    tries.push({level:q,triangles,...(reduced?{extractedTriangles,estimatedError:reduced.estimatedError,retainedTopology:reduced.retainedTopology,protectionPasses:reduced.protectionPasses,...(s.protect.length?{lockedVertices:reduced.lockedVertices}:{})}:{})});
    if(triangles&&triangles<=s.maxTriangles&&(!reduced||reduced.retainedTopology)){level=q;mesh=candidate;break;}
  }
+ if(!mesh&&tries.every(t=>t.skipped==='work-limit'))return workLimitError(s,s.levels[s.levels.length-1]);
  if(!mesh)return err('SCULPT_BUDGET','$.levels',`No nonempty level meets ${s.maxTriangles} triangles. Tried ${tries.map(t=>t.level+':'+t.triangles+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (topology changed)':'')).join(', ')}. Add an appropriate level or adjust the sculpt.`);
  const {pts,indices,grid,step}=mesh;
+ const brushes=brushEffects(s,level,mesh.samples,mesh.flips);
+ const warnings=brushes.flatMap((b,i)=>b.status==='no-effect'?[{code:'SCULPT_NO_EFFECT' as const,path:'$.brushes.'+i,brush:b.id,
+  message:`Brush ${b.id} does not change the extracted surface at level ${level} (grid spacing ${+step.toFixed(4)} m). It is buried inside other volumes, removed by a later brush or mask, or smaller than the grid; enlarge or move it, or list a finer level first.`}]:[]);
  const areaNormals=pts.map(()=>[0,0,0]);
  const joined=Uint32Array.from(pts,(_,i)=>i);
  const find=(i:number):number=>{while(i!==joined[i]){joined[i]=joined[joined[i]];i=joined[i];}return i;};
@@ -473,6 +548,6 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
   roots:[0], instances:[{id:s.meshId,mesh:0,world}], report:{...source.report,bounds:box}};
  const report={name:plan.name,id:s.meshId,level,grid,positions:pts.length,triangles:indices.length/3,bounds:box,
   primitives:active.length,materials:finish?{[s.base]:indices.length/3}:materialCounts,
-  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles}};
+  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,warnings};
  return {report,glb:makeGLB(compiled),preview:(view,width)=>render(compiled,view,width)};
 }

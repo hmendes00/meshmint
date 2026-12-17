@@ -54,3 +54,17 @@ test('exact motion ignores moved binary offsets after swapping art',async()=>{
  const a=await asset(), b=await asset(r=>{r.parts[0].bevel=.1;r.palette.teal='#de552a'});
  assert.equal(checkRevision(a,b,{exactMotion:true}).pass,true);
 });
+test('a pass lists what was not compared, and exactMotion moves curves to checked',async()=>{
+ const a=await asset(),b=await asset(r=>{r.clips[0].tracks[0].move[1]=[.5,.4,0,0]});
+ const loose=checkRevision(a,b,{budget:{triangles:1000}});
+ assert.equal(loose.pass,true);
+ assert.deepEqual(loose.checked,['markers','clips','budget.triangles']);
+ const curves=loose.unchecked.find(u=>u.area==='animation-curves');
+ assert.equal(curves.enable,'exactMotion: true');
+ assert.match(loose.unchecked.find(u=>u.area==='budget').reason,/bytes, draws, textures/);
+ assert.ok(['geometry','materials'].every(area=>loose.unchecked.some(u=>u.area===area)));
+ const exact=checkRevision(a,b,{exactMotion:true});
+ assert.equal(exact.pass,false);
+ assert.ok(exact.checked.includes('animation-curves'));
+ assert.ok(!exact.unchecked.some(u=>u.area==='animation-curves'));
+});

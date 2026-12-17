@@ -9,6 +9,7 @@ import {minus} from './geometry.js';
 import type {Recipe,Report,V3} from './types.js';
 export {applyFacePatch,diffFaces,diffFinishes} from './face-patch.js';
 export {define} from './types.js';
+export {VERSION} from './version.js';
 export {RecipeError} from './compile.js';
 export {views} from './preview.js';
 export type {View} from './preview.js';
@@ -176,7 +177,7 @@ export {buildCharacterWardrobe,type WardrobePlan} from './character-wardrobe.js'
 
 export {walkAuthor,type WalkPlan} from './walk-author.js';
 
-export {buildHeroSculpt,buildHeroSculptAsync,type HeroSculptPlan,type SculptBrush,type SculptFinish} from './hero-sculpt.js';
+export {buildHeroSculpt,buildHeroSculptAsync,type HeroSculptPlan,type SculptBrush,type SculptFinish,type SculptBrushEffect,type HeroSculptReport} from './hero-sculpt.js';
 export {authorComplexRig,type ComplexRigPlan,type ReachChain} from './complex-rig.js';
 
 export {auditMeshClearance,inspectStaticGeometry,type MeshClearancePlan} from './mesh-clearance.js';

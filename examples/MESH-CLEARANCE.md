@@ -33,7 +33,12 @@ engine test too.
   animation. Hidden artwork must be omitted from the checked asset if it
   should not count. Limit: 64 boxes, 300,000 triangles, three million
   triangle/zone pairs.
-- This checks **surface overlap**, not solid containment. For a doorway,
-  span from outside the asset to outside the other side. For actual
+- A zone that no triangle touches can still be buried inside solid art.
+  Each zone also reports the `windingNumber` of the exported surface at its
+  center and `enclosed: true` when no triangle touches it and that center is
+  inside the art; an enclosed zone fails the check. This is a containment
+  test of the zone center against the visible surface, not a swept or
+  capsule test. For a doorway, span from outside the asset to outside the
+  other side. For actual
   collision boxes see [route clearance](ROUTE-CLEARANCE.md). For shipping,
   also check with the game’s real collider and controller.

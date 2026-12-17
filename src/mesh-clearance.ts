@@ -147,7 +147,17 @@ function hit(t:Triangle,min:V3,max:V3,center:V3,h:V3){
  for(const d of e)for(const axis of axes)if(separated(cross(d,axis)))return false;
  return true;
 }
-/** Intersect an axis-aligned play corridor against actual static GLB triangles. */
+/** Signed solid angle of triangle t seen from p (Van Oosterom–Strackee). */
+function solidAngle(t:Triangle,p:V3){
+ const a=minus(t[0],p),b=minus(t[1],p),c=minus(t[2],p),la=Math.hypot(...a),lb=Math.hypot(...b),lc=Math.hypot(...c);
+ return 2*Math.atan2(dot(a,cross(b,c)),la*lb*lc+dot(a,b)*lc+dot(a,c)*lb+dot(b,c)*la);
+}
+/**
+ * Intersect an axis-aligned play corridor against actual static GLB triangles.
+ * A zone no triangle touches is either clear or wholly inside solid art, so each
+ * zone's center is also classified with the generalized winding number of the
+ * exported surface (tolerant of small gaps in non-watertight art).
+ */
 export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
  if(!plain(plan)||Object.keys(plan).some(x=>x!=='zones')||!Array.isArray(plan.zones)||plan.zones.length<1||plan.zones.length>64)
   return fail('$zones','Provide 1–64 named world-space axis-aligned clearances.');
@@ -160,17 +170,21 @@ export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
   if(min.some((x,k)=>x>=max[k]))return fail('$zones.'+i,'Use strictly increasing world min/max.');
   used.add(z.id);
   const mid=min.map((x,k)=>(x+max[k])/2) as unknown as V3,half=minus(max,mid);
-  return {id:z.id,min,max,mid,half,count:0,first:null as null|{node:string;primitive:number;triangle:number;vertices:Triangle}};
+  return {id:z.id,min,max,mid,half,count:0,angle:0,first:null as null|{node:string;primitive:number;triangle:number;vertices:Triangle}};
  });
  const soup=triangleStream(bytes);
  if(zones.length*soup.count>3_000_000)return fail('$zones','At most three million triangle/zone pairs per run.');
  let degenerate=0;
  soup.run((t,node,primitive,triangle)=>{
   const n=cross(minus(t[1],t[0]),minus(t[2],t[0]));if(n.every(x=>x===0)){degenerate++;return;}
-  for(const z of zones)if(hit(t,z.min,z.max,z.mid,z.half)){
-   z.count++;z.first??={node,primitive,triangle,vertices:t};
+  for(const z of zones){
+   z.angle+=solidAngle(t,z.mid);
+   if(hit(t,z.min,z.max,z.mid,z.half)){z.count++;z.first??={node,primitive,triangle,vertices:t};}
   }
  });
- const results=zones.map(({id,min,max,count,first})=>({id,min,max,hitTriangles:count,firstHit:first}));
- return {ok:results.every(z=>z.hitTriangles===0),format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,zones:results};
+ const results=zones.map(({id,min,max,count,angle,first})=>{
+  const windingNumber=Math.round(angle/(4*Math.PI)*1e6)/1e6+0;
+  return {id,min,max,hitTriangles:count,firstHit:first,windingNumber,enclosed:count===0&&Math.abs(windingNumber)>=.5};
+ });
+ return {ok:results.every(z=>z.hitTriangles===0&&!z.enclosed),format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,zones:results};
 }
