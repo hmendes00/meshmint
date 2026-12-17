@@ -1,0 +1,45 @@
+# Migration notes
+
+One entry per release: changed report fields, error codes, CLI exit codes and
+output bytes. Additive fields are listed so that consumers who compare whole
+reports know what to expect.
+
+## Unreleased
+
+### Output bytes
+- Every GLB's `asset.generator` is now `MeshMint <version>` (was the fixed
+  string `MeshMint 0.10`). Geometry, materials and animation bytes are
+  unchanged; byte-for-byte hashes of GLBs change once because of the JSON
+  chunk. `VERSION` is exported from the package entry.
+
+### hero-sculpt
+- A level whose grid exceeds `maxFieldEvaluations` is now skipped
+  (`tries[].skipped: "work-limit"`, with `fieldEvaluations`) and the next
+  level is tried. Before, the build failed with `SCULPT_WORK` at the first
+  such level. `SCULPT_WORK` is now raised only when every level is over the
+  limit, and it names the last level.
+- New report fields: `brushes` (per-brush `affectedSamples`,
+  `flippedSamples`, `status: "visible" | "no-effect"`), `warnings`
+  (`SCULPT_NO_EFFECT`), `ok`, `checked`, `unchecked`. The CLI prints each
+  warning as a JSON line on stderr.
+
+### mesh-clearance
+- Zones gain `windingNumber` and `enclosed`. A zone that no triangle touches
+  but whose center is inside the exported surface is `enclosed: true` and
+  makes `ok` false (CLI exit 1). Before, it passed.
+
+### revision-check
+- Results gain `ok` (equal to `pass`), `checked`, `unchecked` and
+  `warnings`. `pass` and `issues` are unchanged.
+
+### Shared envelope
+- `route-clearance`, `character-silhouette`, `premiumGate`, `buildLODs`,
+  `batchMeshes`, `retargetMotion` and `bake` reports gain `ok`, `checked`,
+  `unchecked` and `warnings`. Existing fields are unchanged.
+- New warning codes: `LOD_TARGET_MISSED`, `LOD_NO_REDUCTION`,
+  `BATCH_BYTES_GROWTH`, `BATCH_NO_MERGE`, `ATLAS_MATERIAL_SKIPPED`,
+  `RETARGET_CHANNEL_SKIPPED`, `RETARGET_NOTHING_MOVED`,
+  `BAKE_SKIPPED_TRIANGLES`.
+- The `lod` and `retarget` CLI output now takes `ok` from the report rather
+  than always printing `ok: true`. Exit codes are unchanged; `--strict` still
+  decides failure for missed LOD targets and bake coverage.

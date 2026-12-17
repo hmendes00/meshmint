@@ -54,6 +54,8 @@ console.log(report.triangles);
 
 The example assumes your TypeScript file is next to `dist/`; adapt the import path if your SDK lives elsewhere. For game runtime code, import only the player or engine adapter you need.
 
-See [third-party notices](THIRD_PARTY.md) for bundled runtime licenses.
+See [third-party notices](THIRD_PARTY.md) for bundled runtime licenses. Report fields, error codes and output changes between releases are listed in [migration notes](MIGRATION.md).
+
+This SDK is built from a source tree with its own unit and integration suite (430+ tests) and a release smoke run over the packed zip; those tests are not shipped in the SDK.
 
 For named-part edits, safe outfit variants, and gameplay-scale checks, start with the [character workflow](examples/CHARACTER-WORKFLOW.md).

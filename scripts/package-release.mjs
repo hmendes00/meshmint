@@ -40,6 +40,7 @@ try{
  for(const p of staticFiles)await copy(p);
  for(const p of ['README.md','AGENTS.md','llms.txt','THIRD_PARTY.md'])await copy('release-docs/'+p,p);
  await copy('release-docs/RECIPES.md','docs/RECIPES.md');
+ await copy('MIGRATION.md');
  await chmod(join(sdk,'cli.mjs'),0o755);
  const {name,version,description,type,bin,engines,exports}=pkg;
  const release={name,version,description,type,private:true,bin,engines,exports};
