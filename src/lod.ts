@@ -5,6 +5,7 @@ import {makeGLB} from './glb.js';
 import {render,type View} from './preview.js';
 import {sampleSurfaceDistance} from './surface-distance.js';
 import type {Recipe,V3} from './types.js';
+import {outcome,type OutcomeWarning} from './outcome.js';
 
 export type LODLevel={ratio:number;maxError:number};
 export type LODOptions={levels:readonly LODLevel[];parts?:readonly string[];strict?:boolean};
@@ -140,7 +141,7 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
   const glb=makeGLB(state);state.report.bytes=glb.length;
   return {glb,report:state.report,preview:(view?:View,width?:number)=>render(state,view,width)};
  };
- const base=build(s),strict=options.strict??false,levels=[];
+ const base=build(s),strict=options.strict??false,levels=[],warnings:OutcomeWarning[]=[];
  for(const [index,l] of options.levels.entries()){
   const patches=s.meshes.map((m,i)=>meshes.has(i)?reduce(kernel,m,l,'$lod.levels.'+index+'.meshes['+JSON.stringify(s.instances.find(x=>x.mesh===i)!.id)+']',strict):{mesh:m,metric:undefined});
   const previous=levels.at(-1)?.report??s.report;
@@ -148,6 +149,11 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
   if(strict&&lod.report.triangles>=previous.triangles)return fail('$lod.levels.'+index,'No additional triangle reduction. Raise maxError, reduce ratio, or use fewer levels.');
   const metrics=patches.flatMap((p,i)=>p.metric?[{parts:s.instances.filter(x=>x.mesh===i).map(x=>x.id),...p.metric}]:[]);
   levels.push({...lod,ratio:l.ratio,maxError:l.maxError,metrics});
+  // Missing a requested ratio is a result, not an error, unless strict; report it either way.
+  const path='$lod.levels.'+index,sum=(k:'before'|'target'|'after')=>metrics.reduce((n,m)=>n+m[k],0);
+  if(metrics.some(m=>!m.metTarget))warnings.push({code:'LOD_TARGET_MISSED',path,message:`Selected meshes reduced ${sum('before')} to ${sum('after')} triangles; ratio ${l.ratio} asked for ${sum('target')}. Seams, extremes and maxError ${l.maxError} m allowed no more collapses. Relax maxError, simplify the recipe, or exclude parts.`});
+  if(lod.report.triangles>=previous.triangles)warnings.push({code:'LOD_NO_REDUCTION',path,message:`Level ${index+1} has ${lod.report.triangles} triangles, no fewer than the previous level (${previous.triangles}).`});
  }
- return {base,levels};
+ return {base,levels,...outcome({ok:true,checked:['seams-and-extremes','sampled-surface-error','triangle-targets'],
+  unchecked:[{area:'silhouette',reason:'Rendered silhouette and openings at gameplay size were not compared.',enable:'lod-review'}],warnings})};
 }

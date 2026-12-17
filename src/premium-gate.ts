@@ -1,3 +1,4 @@
+import {outcome} from './outcome.js';
 export const premiumDimensions=['artDirection','materials','hero','motion','readability'] as const;
 export type PremiumDimension=typeof premiumDimensions[number];
 export type PremiumReview={
@@ -26,5 +27,6 @@ export function premiumGate(reviews:readonly PremiumReview[],proof:PremiumProof)
  });
  for(const k of ['assetBudget','interfaceStable','validateGLB','engineImport','gameplayReplay'] as const)
   if(proof[k]!==true)issues.push('Missing technical proof: '+k+'.');
- return {pass:issues.length===0,scores,issues};
+ return {pass:issues.length===0,...outcome({ok:issues.length===0,checked:['review-count','score-thresholds','proof-flags-present'],
+  unchecked:[{area:'evidence',reason:'Reviewer independence and the proof flags are recorded as supplied by the caller, not verified by MeshMint.'}]}),scores,issues};
 }

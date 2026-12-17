@@ -1,6 +1,7 @@
 import {RecipeError} from './compile.js';
 import {cross,dot,minus} from './geometry.js';
 import type {V3} from './types.js';
+import {outcome} from './outcome.js';
 
 export type MeshClearancePlan={zones:readonly {id:string;min:V3;max:V3}[]};
 type Mat=readonly number[];
@@ -186,5 +187,7 @@ export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
   const windingNumber=Math.round(angle/(4*Math.PI)*1e6)/1e6+0;
   return {id,min,max,hitTriangles:count,firstHit:first,windingNumber,enclosed:count===0&&Math.abs(windingNumber)>=.5};
  });
- return {ok:results.every(z=>z.hitTriangles===0&&!z.enclosed),format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,zones:results};
+ return {...outcome({ok:results.every(z=>z.hitTriangles===0&&!z.enclosed),checked:['surface-overlap','center-containment'],
+  unchecked:[{area:'swept-motion',reason:'Zones are static boxes; a moving body or capsule was not traced.',enable:'route-clearance'},
+   {area:'colliders',reason:'Exported collision boxes were not read; only visible triangles were.',enable:'route-clearance'}]}),format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,zones:results};
 }

@@ -6,6 +6,7 @@ import {bindRigidSpaces} from './rigid-skin.js';
 import {flatPalette} from './flat-palette.js';
 import {mappedAtlas,type AtlasCodec} from './mapped-atlas.js';
 import type {Recipe,V3} from './types.js';
+import {outcome} from './outcome.js';
 
 export type BatchOptions = {
  /** Scene is for single assets. Root preserves separate root-level assemblies. */
@@ -198,7 +199,11 @@ export function batchScene(original:Compiled,options:BatchOptions={},codec?:Atla
  if(after.triangles>triangleCap)return fail('$batch.maxTriangles','Batched GLB uses '+after.triangles+' triangles; cap is '+triangleCap+'. Batching changes draw count, not geometry. Reduce mesh segments or build a lower-detail recipe.');
  if(maxBytes!==undefined&&after.bytes>maxBytes)return fail('$batch.maxBytes','Batched GLB uses '+after.bytes+' bytes; cap is '+maxBytes+'. Keep instanced exports or batch smaller assets.');
  if(before.triangles!==after.triangles)throw Error('Internal batch changed triangle count.');
- return {glb,report:{scope,maxVertices,mergedPrimitives,batchNodes:nodes.length-s.nodes.length,preserved:stats,before,after,
+ const warnings=[
+  ...(after.bytes>before.bytes*1.5?[{code:'BATCH_BYTES_GROWTH',path:'$batch',message:`Batching grew the GLB from ${before.bytes} to ${after.bytes} bytes by duplicating shared meshes. For repeated props prefer the unbatched export (shared meshes) or GPU instancing; batch only where draw calls matter more than size.`}]:[]),
+  ...Object.entries(mapped?.report.skipped??{}).map(([material,reason])=>({code:'ATLAS_MATERIAL_SKIPPED',path:'$batch.textureAtlas',message:material+': '+reason})),
+  ...(mergedPrimitives===0?[{code:'BATCH_NO_MERGE',path:'$batch',message:'No primitives were merged; the output draws the same as the input.'}]:[])];
+ return {glb,report:{...outcome({ok:true,checked:['triangle-count-preserved','budgets'],warnings}),scope,maxVertices,mergedPrimitives,batchNodes:nodes.length-s.nodes.length,preserved:stats,before,after,
   ...(emitSkinned?{skinnedBatches}:{}),...(converted?{rigidSkin:converted.report}:{}),...(atlas?{palette:atlas.report}:{}),...(mapped?{textureAtlas:mapped.report}:{}),animationClips:s.clips.map(c=>c.name),sockets:s.report.sockets.length,colliders:s.report.colliders.length}};
 }
 

@@ -4,6 +4,7 @@ import {dot,cross,times,unit,minus,plus} from './geometry.js';
 import {makeGLB} from './glb.js';
 import type {Recipe,V2,V3} from './types.js';
 import {prepareUnwrap,type UnwrapOptions} from './unwrap.js';
+import {outcome} from './outcome.js';
 
 export type BakeCodec={decode:(bytes:Uint8Array)=>AtlasPixels;encode:(pixels:AtlasPixels)=>Uint8Array};
 type Kind='base'|'normal'|'orm'|'emissive';
@@ -171,7 +172,9 @@ export function bakePrepared(prepared:Awaited<ReturnType<typeof prepareUnwrap>>,
  });
  const compact=meshes.map(m=>({...m,material:keepMaterials.indexOf(m.material),...(m.triangleMaterials?{triangleMaterials:m.triangleMaterials.map(i=>keepMaterials.indexOf(i))}:{})}));
  const glb=makeGLB({...scene,meshes:compact,materials:kept,images:keepImages.map(i=>allImages[i])});
- return {glb,pngs,report:{...uvReport,...coverage,skippedTriangles,sourceMaterialCount:styles.length,
+ return {glb,pngs,report:{...outcome({ok:true,checked:['texel-coverage'],
+  warnings:skippedTriangles?[{code:'BAKE_SKIPPED_TRIANGLES',path:'$bake',message:skippedTriangles+' triangles covered no texel center and were not baked. Raise the atlas size or the padding.'}]:[]}),
+  ...uvReport,...coverage,skippedTriangles,sourceMaterialCount:styles.length,
   outputMaterialCount:kept.length,outputTextureCount:keepImages.length,glbBytes:glb.length,
   imageBytes:Object.fromEntries(keys.map(k=>[k,pngs[k].length]))}};
 }

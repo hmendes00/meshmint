@@ -1,3 +1,4 @@
+import {outcome} from './outcome.js';
 export type SilhouetteFrame = {width:number;height:number;rgba:Uint8Array};
 export type SilhouetteOptions = {alpha?:number; minHeight?:number; minPadding?:number; minChange?:number; protect?:readonly {id:string;rect:readonly [number,number,number,number];maxChanged:number}[]};
 /** Fixed-camera alpha audit, not an aesthetic or pose score. */
@@ -50,6 +51,6 @@ export function reviewCharacterSilhouette(before:SilhouetteFrame,after:Silhouett
   if(fraction>maxChanged)add('PROTECTED_CHANGED',id+': '+delta+' of '+union+' occupied pixels changed.');
   return {id,union,changed:delta,fraction};
  });
- return {pass:!issues.length,frames,added,removed,changedFraction,protectedRegions,issues};
+ return {...outcome({ok:!issues.length,checked:['silhouette-regions']}),pass:!issues.length,frames,added,removed,changedFraction,protectedRegions,issues};
 }
 const fraction=(x:number)=>Number.isFinite(x)&&x>=0&&x<=1;

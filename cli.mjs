@@ -8,6 +8,11 @@ const rest=args.filter(a=>a!=='--strict');
 const usage='Usage: meshmint --version\n       meshmint <recipe.json> <output-directory> [--strict]\n       meshmint ship-check <recipe.json> <ship.json>\n       meshmint ship <recipe.json> <ship.json> <output-directory>\n       meshmint inspect <recipe.json> [--strict]\n       meshmint character-revise <recipe.json> <revision.json> <new-output-directory>\n       meshmint character-review <review.json> <new-output-directory> [--strict]\n       meshmint character-motion <recipe.json> <review.json>\n       meshmint character-style <recipe.json> <styles.json> <new-output-directory>\n       meshmint character-ink <input.png> <regions.json> <new-output-directory>\n       meshmint character-silhouette <before.png> <after.png> <review.json>\n       meshmint character-wardrobe <recipe.json> <plan.json> <new-output-directory>\n       meshmint palette-audit <recipe.json>\n       meshmint faces <recipe.json> <part-id> [face-id] [--strict]\n       meshmint patch <recipe.json> <patch.json> <next-recipe.json> [--strict]\n       meshmint atlas <recipe.json> <atlas.json> <new-output-directory> [--strict]\n       meshmint atlas-bleed <audit.json>\n       meshmint outline-doctor <recipe.json> <selector> <fresh-output-dir>\n       meshmint lod <recipe.json> <lod.json> <new-output-directory> [--strict]\n       meshmint lod-review <review.json> <fresh-output-dir> [--strict]\n       meshmint revision-check <before.glb> <after.glb> <contract.json>\n       meshmint route-check <route.json> [--strict]\n       meshmint route-clearance <asset.glb> <route.json>\n       meshmint mesh-clearance <asset.glb> <zones.json>\n       meshmint asset-fit <asset.glb> <fit.json> <new-output-directory>\n       meshmint kit-check <manifest.json>\n       meshmint kit-release <manifest.json> <new-output-directory>\n       meshmint sculpt-revise <plan.json> <patch.json> <new-output-directory>\n       meshmint paint <scene.json> <new-output-directory>\n       meshmint ink <input.png> <ink.json> <new-output-directory>\n       meshmint capture-parts <asset.glb>\n       meshmint capture <asset.glb> <shots.json> <new-output-directory> [--strict]\n       meshmint bridge <recipe.json> <bridges.json> <new-output-directory>\n       meshmint npc-profile <profile.json>\n       meshmint npc-check <profile.json> <atlas-directory> [--ship <package.json>] [--compare <new-output-directory>]\n       meshmint npc-prepare <profile.json> <actor.json> <new-output-directory>\n       meshmint sprite-preflight <atlas-directory> [budget.json]\n       meshmint sprite-equivalence <atlas-directory> <packed-manifest.json>\n       meshmint sprite-contact <atlas-directory> [review.json] <new-output-directory>\n       meshmint sprite-place <atlas-directory> <placement.json> <new-output-directory>\n       meshmint stage-pan <scene.json> <new-output-directory>\n       meshmint room <room.json> <new-output-directory> [--strict]\n       meshmint room-runtime <room.json> <new-output-directory> [--strict]\n       meshmint stage-read <scene.json> <new-output-directory> [--strict]\n       meshmint sprite-batch <batch.json> <new-output-directory> [--reuse <previous-batch-directory>]\n       meshmint sprites <asset.glb> <sprites.json> <new-output-directory> [--incremental] [--reuse <previous-directory>]\n       meshmint compare <base.glb> <revision.glb> <shots.json> <new-output-directory> [--strict]\n       meshmint unwrap <recipe.json> <unwrap.json> <new-output-directory>\n       meshmint bake <recipe.json> <bake.json> <new-output-directory> [--strict]\n       meshmint project <high.json> <low.json> <projection.json> <new-output-directory> [--strict]\n       meshmint weight-transfer <source.json> <target.json> <weights.json> <new-output-directory>\n       meshmint foot-plant <character.json> <ik.json> <new-output-directory>\n       meshmint walk-author <recipe.json> <plan.json> <new-output-directory>\n       meshmint hero-sculpt <plan.json> <new-output-directory>\n       meshmint form-build <plan.json> <new-output-directory>\n       meshmint coral-fuse <plan.json> <fusion.json> <new-output-directory>\n       meshmint form-revise <before.json> <next.json> <lock.json> <new-output-directory>\n       meshmint complex-rig <recipe.json> <plan.json> <new-output-directory>\n       meshmint retarget <source.json> <target.json> <retarget.json> <new-output-directory>\n       meshmint adorn <recipe.json> <details.json> <new-recipe.json>\n       meshmint batch <recipe.json> <batch.json> <new-output-directory>\n       meshmint grip <recipe.json> <grip.json> <new-output-directory> [--strict]\n       meshmint gaze <recipe.json> <gaze.json> <new-output-directory> [--strict]\n       meshmint beats <recipe.json> <beats.json> <new-output-directory> [--strict]\n       meshmint polish-preview <control.glb> <revised.glb> <polish.json> <new-output-directory> [--strict]\n       meshmint motion-preview <asset.glb> [comparison.glb] <preview.json> <new-output-directory>\n       meshmint motion-review <recipe.json> <review.json> [--strict]\n       meshmint poses <recipe.json> <output-directory> <clip> <time,time,...> [--strict]';
 const brief=r=>({name:r.name,triangles:r.triangles,bytes:r.bytes,materials:r.materials,textures:r.textures,primitives:r.primitives,animations:r.animations,rigs:r.rigs,diagnostics:r.diagnostics});
 const json=async file=>JSON.parse(await readFile(file,'utf8'));
+// Print a result envelope: warnings as JSON lines on stderr, the report on stdout, exit 1 when ok is false.
+const emit=report=>{
+ for(const w of report.warnings??[])if(w&&typeof w.code==='string')console.error(JSON.stringify({...w,severity:'warning'}));
+ console.log(JSON.stringify(report));if(report.ok===false)process.exitCode=1;
+};
 const read=async file=>buildAsync(await json(file),{strict:flag});
 try{
  if(!rest.length||rest[0]==='--help'||rest[0]==='-h'){console.log(usage+'\n\nFor ink sprites, start with examples/INK-NPC.md. For character revisions, start with examples/CHARACTER-WORKFLOW.md.\nCommand errors: JSON diagnostics on stderr. Completed checks: reports on stdout.');if(!rest.length)process.exitCode=2}
@@ -38,7 +43,7 @@ try{
  else if(rest[0]==='mesh-clearance'&&rest.length===3){
   const {auditMeshClearance}=await import('./dist/mesh-clearance.js');
   const report=auditMeshClearance(await readFile(rest[1]),await json(rest[2]));
-  console.log(JSON.stringify(report));if(!report.ok)process.exitCode=1;
+  emit(report);
  }
  else if(rest[0]==='sculpt-revise'&&rest.length===4){
   const {reviseSculpt}=await import('./dist/sculpt-revision.js');
@@ -56,7 +61,7 @@ try{
  else if(rest[0]==='route-clearance'&&rest.length===3){
   const {auditRouteClearance}=await import('./dist/route-clearance.js');
   const report=await auditRouteClearance(await readFile(rest[1]),await json(rest[2]));
-  console.log(JSON.stringify(report));if(!report.ok)process.exitCode=1;
+  emit(report);
  }
  else if(rest[0]==='lod-review'&&rest.length===3){
   const {lodReview}=await import('./capture/lod-review.mjs');
@@ -135,7 +140,7 @@ try{
   const {reviewCharacterSilhouette}=await import('./dist/character-silhouette.js');
   const [a,b,settings]=await Promise.all([readFile(rest[1]),readFile(rest[2]),json(rest[3])]);
   const report=reviewCharacterSilhouette(decodePng(a),decodePng(b),settings);
-  console.log(JSON.stringify(report));if(!report.pass)process.exitCode=1;
+  emit(report);
  }
  else if(rest[0]==='character-wardrobe'&&rest.length===4){
   const {buildCharacterWardrobe}=await import('./dist/character-wardrobe.js');
@@ -170,8 +175,7 @@ try{
  else if(rest[0]==='revision-check'&&rest.length===4){
   const {checkRevision}=await import('./dist/revision-contract.js');
   const report=checkRevision(...await Promise.all([readFile(rest[1]),readFile(rest[2]),json(rest[3])]));
-  console.log(JSON.stringify(report));
-  if(!report.pass)process.exitCode=1;
+  emit(report);
  }
  else if(rest[0]==='route-check'&&rest.length===2){
   const {routeCheck}=await import('./route/command.mjs');
@@ -314,7 +318,7 @@ try{
    writeFile(join(out,'model.glb'),result.glb,{flag:'wx'}),
    writeFile(join(out,'batch-report.json'),JSON.stringify(result.report,null,2)+'\n',{flag:'wx'}),
   ]);
-  console.log(JSON.stringify({ok:true,output:out,...result.report}));
+  emit({output:out,...result.report});
  }
  else if(rest[0]==='retarget'&&rest.length===5){
   const [,src,dst,settings,out]=rest;
@@ -326,7 +330,7 @@ try{
    writeFile(join(out,'model.glb'),a.glb,{flag:'wx'}),
    writeFile(join(out,'retarget-report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'}),
   ]);
-  console.log(JSON.stringify({ok:true,output:out,...report}));
+  emit({output:out,...report});
  }
  else if(rest[0]==='form-build'&&rest.length===3){
   const {composeGameForm}=await import('./dist/game-form.js');
@@ -387,8 +391,7 @@ try{
    writeFile(join(out,'model.glb'),glb,{flag:'wx'}),
    writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'}),
   ]);
-  for(const w of report.warnings)console.error(JSON.stringify({...w,severity:'warning'}));
-  console.log(JSON.stringify({...report,ok:true,output:out}));
+  emit({...report,output:out});
  }
  else if(rest[0]==='complex-rig'&&rest.length===4){
   const {authorComplexRig}=await import('./dist/complex-rig.js');
@@ -466,7 +469,8 @@ try{
    ...Object.entries(result.pngs).map(([name,buffer])=>writeFile(join(out,name+'.png'),buffer,{flag:'wx'})),
   ]);
   const ok=!flag||!result.report.skippedTriangles;
-  console.log(JSON.stringify({ok,output:out,...result.report,...(!ok?{diagnostics:[{code:'BAKE_SUBTEXEL',path:'$bake.resolution',message:'Some faces had no texel centers. Increase atlas resolution or select fewer parts.',severity:'error'}]}:{})}));
+  if(ok)for(const w of result.report.warnings)console.error(JSON.stringify({...w,severity:'warning'}));
+  console.log(JSON.stringify({...result.report,ok,output:out,...(!ok?{diagnostics:[{code:'BAKE_SUBTEXEL',path:'$bake.resolution',message:'Some faces had no texel centers. Increase atlas resolution or select fewer parts.',severity:'error'}]}:{})}));
   if(!ok)process.exitCode=1;
  }
  else if(rest[0]==='unwrap'&&rest.length===4){
@@ -493,8 +497,8 @@ try{
    writeFile(join(out,'lod'+i+'.svg'),l.preview('iso'),{flag:'wx'}),
   ]));
   await writeFile(join(out,'lod-report.json'),JSON.stringify({levels},null,2)+'\n',{flag:'wx'});
-  console.log(JSON.stringify({ok:true,output:out,levels:levels.map(({meshes,...l})=>({...l,metTarget:meshes?.every(p=>p.metTarget)??true,
-   sampledMaxError:meshes?.reduce((a,p)=>Math.max(a,p.sampledMaxError),0)??0}))}));
+  emit({ok:series.ok,checked:series.checked,unchecked:series.unchecked,warnings:series.warnings,output:out,levels:levels.map(({meshes,...l})=>({...l,metTarget:meshes?.every(p=>p.metTarget)??true,
+   sampledMaxError:meshes?.reduce((a,p)=>Math.max(a,p.sampledMaxError),0)??0}))});
  }
  else if(rest[0]==='atlas'&&rest.length===4){
   const [,file,manifest,out]=rest,base=await json(file);

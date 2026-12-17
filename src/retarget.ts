@@ -5,6 +5,7 @@ import {minus,rotate,times} from './geometry.js';
 import {framesAt,hierarchy} from './ik.js';
 import {qConjugate,qDistance,qIdentity,qMultiply,qUnit} from './quaternion.js';
 import type {MotionClip,MotionKey,MotionTrack,OrientationKey,Q,Recipe,V3} from './types.js';
+import {outcome} from './outcome.js';
 
 export type RetargetOptions={
  sourceRig:string;targetRig:string;clip:string;name:string;
@@ -101,6 +102,8 @@ export async function retargetMotion(source:Recipe,target:Recipe,options:Retarge
    if(check.move){const p=t.nodes[check.dest].translation,w=check.move(a as V3),delta:V3=[p[0]+w[0],p[1]+w[1],p[2]+w[2]];maxTranslationError=Math.max(maxTranslationError,v3(delta,b as V3));}
   }
  }
- return {recipe,report:{sourceRig,targetRig,sourceClip:clip,clip:name,basis,rootTranslationScale:rootMotion?.scale??null,
+ const warnings=skipped.map(e=>({code:'RETARGET_CHANNEL_SKIPPED',path:'$retarget.clip',message:`${e.node} ${e.path}: ${e.reason}.`}));
+ if(!moved.length)warnings.push({code:'RETARGET_NOTHING_MOVED',path:'$retarget.map',message:'No source channel was retargeted; the target clip has no motion from the source.'});
+ return {recipe,report:{...outcome({ok:true,checked:['mapped-hierarchy','sampled-rotation-error','sampled-translation-error'],warnings}),sourceRig,targetRig,sourceClip:clip,clip:name,basis,rootTranslationScale:rootMotion?.scale??null,
   mappedJoints:pairs.size,channels:moved,skipped,samples,maxRotationErrorDeg:maxRotationError,maxTranslationError}};
 }

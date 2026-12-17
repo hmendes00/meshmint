@@ -1,4 +1,5 @@
 import type {V3} from './types.js';
+import {outcome} from './outcome.js';
 type Matrix=readonly number[];
 type JsonNode={name?:string;children?:number[];matrix?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;mesh?:number;extras?:{meshmint?:{kind?:string;tag?:string;handedness?:V3;shape?:string;size?:V3}}};
 type JsonGLB={scene?:number;scenes?:{nodes?:number[]}[];nodes?:JsonNode[];meshes?:{primitives:{mode?:number;indices?:number;attributes:{POSITION:number}}[]}[];accessors?:GlbAccessor[];buffers?:{uri?:string;byteLength:number}[];bufferViews?:{buffer:number;byteOffset?:number;byteLength:number;byteStride?:number}[];textures?:unknown[];animations?:{name?:string;samplers:{input:number;output:number;interpolation?:string}[];channels?:{sampler:number;target:{node?:number;path:string}}[];extras?:{meshmint?:{loop?:boolean}}}[]};
@@ -186,5 +187,5 @@ export function checkRevision(before:Uint8Array,next:Uint8Array, options:Revisio
  if(!a.markers.length&&!a.clips.length)unchecked.push({area:'interface',reason:'The base asset has no sockets, colliders or clips, so there was no interface to protect.'});
  unchecked.push({area:'geometry',reason:'Mesh shape and protected regions are not compared by this contract. Use sculpt revision locks, face diffs or a rendered compare.'},
   {area:'materials',reason:'Material, color and texture changes are not compared by this contract.'});
- return {pass:issues.length===0,issues,checked,unchecked,before:a,after:b};
+ return {pass:issues.length===0,...outcome({ok:issues.length===0,checked,unchecked}),issues,before:a,after:b};
 }

@@ -1,6 +1,7 @@
 import {RecipeError} from './compile.js';
 import {snapshotRevision} from './revision-contract.js';
 import type {V3} from './types.js';
+import {outcome} from './outcome.js';
 
 /** Route points are feet/anchor positions in GLB world meters; offset locates the body center. */
 export type RouteClearancePlan={
@@ -92,6 +93,8 @@ export function auditRouteClearance(glb:Uint8Array,opts:RouteClearancePlan){
   return BAD('$route.ignore','Provide distinct existing collider IDs.');
  const boxes=glbBoxes(glb,new Set(ignored)),count=points.length-1;
  if(count*boxes.length>1_000_000)BAD('$route.points','Sweep at most one million segment/collider pairs per audit.');
+ const envelope=(ok:boolean)=>outcome({ok,checked:['swept-box-vs-colliders'],
+  unchecked:[{area:'visible-art',reason:'Only exported collision boxes were swept; visible triangles were not.',enable:'mesh-clearance'}]});
  const bodyAxes=points.map(v=>v3(v.map((x,j)=>x+offset[j]),'$route.body.offset'));
  const expanded=boxes.map(box=>({...box,sweepMin:box.min.map((v,i)=>v-size[i]/2) as unknown as V3,sweepMax:box.max.map((v,i)=>v+size[i]/2) as unknown as V3}));
  for(let i=0;i<count;i++){
@@ -102,10 +105,10 @@ export function auditRouteClearance(glb:Uint8Array,opts:RouteClearancePlan){
   }
   if(first){
    const {id,min,max,entryT,exitT,witnessT}=first;
-   return {ok:false,format:'meshmint.route-clearance.v1',units:'m',contact,segments:count,testedSegments:i+1,
+   return {...envelope(false),format:'meshmint.route-clearance.v1',units:'m',contact,segments:count,testedSegments:i+1,
     colliders:boxes.length,ignored,firstHit:{collider:id,segment:i,entryT,exitT,witnessT,entryPosition:at(points[i],points[i+1],entryT),
      witnessPosition:at(points[i],points[i+1],witnessT),witnessBodyCenter:at(bodyAxes[i],bodyAxes[i+1],witnessT),colliderBounds:{min,max}}};
   }
  }
- return {ok:true,format:'meshmint.route-clearance.v1',units:'m',contact,segments:count,testedSegments:count,colliders:boxes.length,ignored,firstHit:null};
+ return {...envelope(true),format:'meshmint.route-clearance.v1',units:'m',contact,segments:count,testedSegments:count,colliders:boxes.length,ignored,firstHit:null};
 }

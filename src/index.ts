@@ -10,6 +10,7 @@ import type {Recipe,Report,V3} from './types.js';
 export {applyFacePatch,diffFaces,diffFinishes} from './face-patch.js';
 export {define} from './types.js';
 export {VERSION} from './version.js';
+export {outcome,type Outcome,type OutcomeWarning,type Unchecked} from './outcome.js';
 export {RecipeError} from './compile.js';
 export {views} from './preview.js';
 export type {View} from './preview.js';

@@ -75,3 +75,19 @@ Usage: meshmint --version
 For ink sprites, start with examples/INK-NPC.md. For character revisions, start with examples/CHARACTER-WORKFLOW.md.
 Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 ```
+
+## Reading results
+
+Checks and builders that report through the shared envelope (`mesh-clearance`,
+`route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
+`lod`, `batch`, `retarget`, `bake`) add four fields to their report:
+
+- `ok`: for a check, whether it passed (exit code 1 when false). A builder
+  that returns has built its output, so `ok` is true and missed targets are
+  warnings; `--strict` turns them into errors where the command supports it.
+- `checked`: what this run verified.
+- `unchecked`: `{area, reason, enable?}` for what it did not verify, and the
+  option or command that would.
+- `warnings`: `{code, path, message}` for inputs that had no effect or targets
+  that were missed. The CLI also prints each one as a JSON line with
+  `"severity":"warning"` on stderr.

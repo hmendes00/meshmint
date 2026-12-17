@@ -1,6 +1,7 @@
 import {compile, RecipeError, type Mesh} from './compile.js';
 import {bounds, cross, dot, minus, mul, plus, quat, rotate, times, unit} from './geometry.js';
 import {makeGLB} from './glb.js';
+import type {Unchecked} from './outcome.js';
 import {paintSculptTint} from './sculpt-tint.js';
 import {render, type View} from './preview.js';
 import type {Bounds, Material, Transform, V3} from './types.js';
@@ -343,6 +344,7 @@ export type HeroSculptReport= {
  brushes:SculptBrushEffect[];
  /** SCULPT_NO_EFFECT for every brush that leaves the extracted surface unchanged. */
  warnings:{code:'SCULPT_NO_EFFECT';path:string;brush:string;message:string}[];
+ ok:boolean; checked:string[]; unchecked:Unchecked[];
 };
 /** Compile a bounded procedural sculpt directly to a deterministic indexed, untextured glTF mesh. */
 export function buildHeroSculpt(plan:HeroSculptPlan){
@@ -548,6 +550,6 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
   roots:[0], instances:[{id:s.meshId,mesh:0,world}], report:{...source.report,bounds:box}};
  const report={name:plan.name,id:s.meshId,level,grid,positions:pts.length,triangles:indices.length/3,bounds:box,
   primitives:active.length,materials:finish?{[s.base]:indices.length/3}:materialCounts,
-  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,warnings};
+  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,ok:true,checked:['triangle-budget','topology','brush-effects'],unchecked:[],warnings};
  return {report,glb:makeGLB(compiled),preview:(view,width)=>render(compiled,view,width)};
 }
