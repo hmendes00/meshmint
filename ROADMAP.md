@@ -177,6 +177,62 @@ already exist; it is not retopology.
   `test/` subset, since the audit read its absence from the zip as having none.
 - Decide on npm publishing. `private: true` blocks it today.
 
+## Product focus: the asset tool agents reach for every day
+
+Goal: become one of the most used libraries for AI-assisted game
+development. That is won on everyday asset work, not on feature count:
+"make 20 props that match", "widen this door", "give me a mobile LOD",
+"recolor this without breaking the animation", "export the sprite sheet
+again after the change". Three gaps decide whether an agent can do that
+work end to end today:
+
+1. **The agent cannot see what it made** without Chromium, and Chromium
+   often cannot start in sandboxed agent hosts (this repo's own cloud run
+   needed `MESHMINT_CHROME_NO_SANDBOX`). SVG previews are not lit renders.
+2. **The asset does not land in the engine correctly by itself.** Collider,
+   LOD and pivot conventions differ per engine. Today the user fixes them by
+   hand after import.
+3. **Agents do not find MeshMint.** There is no MCP server or tool manifest,
+   so an agent has to read the CLI docs first.
+
+### D1 Chromium-free PNG preview (M)
+A deterministic CPU rasterizer with flat or toon shading, outlines, and
+orbit, front, side and top views, writing PNG. Agents call it after every
+edit to see the result. Every compare and review check (lod-review, sprite
+equivalence, silhouette) gains a mode that does not need Chromium. The
+benchmark's silhouette rasterizer is the seed. *Done when* `lod-review` and
+`compare` run with no browser and match the Chromium results on the starter
+assets within a stated tolerance.
+
+### D2 Engine-ready export presets (M)
+`--engine godot|unity|unreal|three` sets node naming for colliders and LODs
+(Godot `-col`/`-colonly`, Unity `_LOD0..n` groups, Unreal `UCX_`), pivot and
+scale conventions, and one multi-LOD file where the engine expects it. Each
+preset gets a small import test in that engine where CI allows, and a
+documented manual check where it does not. *Done when* the lantern with LODs
+and colliders imports into Godot with working collision and LOD switching
+and no manual steps.
+
+### D3 MCP server and agent manifest (S–M)
+Expose build, inspect, preview, checks and `reviseAsset` (once it exists) as
+MCP tools with JSON schemas. Errors and envelopes come back as structured
+results. Ship a short agent skill that teaches the recipe-first loop: edit,
+build, look, check. *Done when* a fresh agent solves the benchmark tasks
+using only the MCP tools, and the benchmark scores the MCP path and the CLI
+path separately.
+
+### On "2D look, built in 3D"
+Worth leading with, but as the flagship use case, not as a narrower scope.
+AI image generators struggle to keep a character or prop consistent across
+angles, frames and recolors. A recipe renders it consistently by
+construction. MeshMint already has sprites, ink, side-on, room and stage
+tooling for this. Recommendation: make "consistent sprite sheets and 2.5D
+assets from one recipe" the headline example and add two sprite tasks to the
+benchmark: an 8-direction prop sheet, and a recolor variant that must stay
+pixel-registered. Only narrow the product if those tasks show a clear lead
+over image generation. Keep GLB export as the core either way: 2.5D games
+ship 3D assets too.
+
 ## Phase 2: the defining feature, constraint-aware revision (L)
 
 The audit's strongest idea, and the reason to finish Phase 1 first: every
@@ -292,6 +348,9 @@ rather than feature counts.
 | 6 | Benchmark harness | M | Needed before Phases 2–4 decisions |
 | 7 | 1.4 Open surfaces | S–M | Unblocks foliage and cards |
 | 8 | 1.6 Sculpt to textured asset | M | Connects existing pieces |
-| 9 | Phase 2 `reviseAsset` | L | The defining feature, built on 1–5 |
-| 10 | Phase 3 operators | L | Stops generator sprawl |
-| 11 | Phase 4 adaptive sculpt | L | Only if benchmarks call for it |
+| 9 | D1 Chromium-free preview | M | Agents must see their work anywhere |
+| 10 | D3 MCP server | S–M | How agents find and drive MeshMint |
+| 11 | Phase 2 `reviseAsset` | L | The defining feature, built on 1–5 |
+| 12 | D2 Engine export presets | M | Assets land in the engine without manual fixes |
+| 13 | Phase 3 operators | L | Stops generator sprawl |
+| 14 | Phase 4 adaptive sculpt | L | Only if benchmarks call for it |
