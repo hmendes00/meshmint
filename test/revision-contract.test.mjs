@@ -68,3 +68,24 @@ test('a pass lists what was not compared, and exactMotion moves curves to checke
  assert.ok(exact.checked.includes('animation-curves'));
  assert.ok(!exact.unchecked.some(u=>u.area==='animation-curves'));
 });
+test('profiles expand to explicit checks and can be overridden',async()=>{
+ const a=await asset();
+ const recolor=await asset(r=>{r.palette.teal='#bb7355'});
+ const reshaped=await asset(r=>{r.parts[0].size=[1.2,1,1]});
+ const retimed=await asset(r=>{r.clips[0].tracks[0].move[1]=[.5,.4,0,0]});
+ const m=checkRevision(a,recolor,{profile:'materials-only'});
+ assert.equal(m.pass,true);assert.equal(m.profile,'materials-only');
+ assert.ok(m.checked.includes('geometry')&&m.checked.includes('animation-curves'));
+ const g=checkRevision(a,reshaped,{profile:'materials-only'});
+ assert.deepEqual(g.issues.map(i=>[i.code,i.id]),[['GEOMETRY_CHANGED','/housing']]);
+ assert.match(g.issues[0].detail,/moved 100\.00 mm/);
+ // art-only lets the shape change but not the keyframes.
+ assert.equal(checkRevision(a,reshaped,{profile:'art-only'}).pass,true);
+ assert.ok(checkRevision(a,retimed,{profile:'art-only'}).issues.some(i=>i.code==='TRACK_CHANGED'));
+ // animation-only is the reverse.
+ assert.equal(checkRevision(a,retimed,{profile:'animation-only'}).pass,true);
+ assert.equal(checkRevision(a,reshaped,{profile:'animation-only'}).pass,false);
+ // An explicit option wins over the profile.
+ assert.equal(checkRevision(a,retimed,{profile:'art-only',exactMotion:false}).pass,true);
+ assert.throws(()=>checkRevision(a,a,{profile:'anything'}),/Unknown revision profile/);
+});

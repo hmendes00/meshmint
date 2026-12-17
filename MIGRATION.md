@@ -32,6 +32,12 @@ reports know what to expect.
 - Results gain `ok` (equal to `pass`), `checked`, `unchecked` and
   `warnings`. `pass` and `issues` are unchanged.
 
+- Contracts accept `profile` (`art-only`, `materials-only`,
+  `animation-only`) and `geometry: true`, which compares world-space mesh
+  positions and topology per node path. New issue codes:
+  `GEOMETRY_CHANGED`, `GEOMETRY_REMOVED`, `GEOMETRY_ADDED`. Contracts without
+  these keys behave as before.
+
 ### Shared envelope
 - `route-clearance`, `character-silhouette`, `premiumGate`, `buildLODs`,
   `batchMeshes`, `retargetMotion` and `bake` reports gain `ok`, `checked`,

@@ -2,6 +2,30 @@
 
 Set the pass conditions before making the edit. Keep the original and the candidate as separate artifacts. The checks below provide deterministic evidence with explicit limits, not an automatic art approval.
 
+## Keep the shipped interface during an edit
+
+```sh
+node cli.mjs revision-check before.glb after.glb contract.json
+```
+
+Start the contract from a profile that names the kind of edit, then add budgets:
+
+```json
+{"profile":"materials-only","budget":{"triangles":3500,"draws":3}}
+```
+
+| Profile | May change | Must stay |
+|---|---|---|
+| `art-only` | geometry, materials | sockets, colliders, clip names and every keyframe |
+| `materials-only` | materials, colors, textures | the above plus world-space geometry of every mesh node |
+| `animation-only` | keyframes | sockets, colliders, clip names and geometry |
+
+A profile fills only options you leave out, so `{"profile":"art-only","exactMotion":false}`
+relaxes keyframes again. The result's `checked` list is the scope of a pass;
+`unchecked` names everything else and the option that would check it.
+Geometry is compared per mesh node path, in world space, to `meters`
+tolerance (default 1 mm).
+
 ## Continuous motion contacts
 
 ```sh

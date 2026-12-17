@@ -7,7 +7,20 @@ type GlbAccessor={count:number;min?:number[];max?:number[];bufferView?:number;by
 type Marker={id:string;kind:'socket'|'collider';tag?:string;handedness?:V3;shape?:string;size?:V3;world:Matrix};
 type Clip={name:string;from:number;to:number;loop:boolean|null};
 export type RevisionBudget=Partial<Record<'bytes'|'triangles'|'draws'|'textures',number>>;
-export type RevisionOptions={budget?:RevisionBudget;meters?:number;basis?:number;seconds?:number;exactMotion?:boolean;require?:{markers?:number;clips?:number}};
+export type RevisionOptions={profile?:RevisionProfile;budget?:RevisionBudget;meters?:number;basis?:number;seconds?:number;exactMotion?:boolean;geometry?:boolean;require?:{markers?:number;clips?:number}};
+/**
+ * Named starting points for common edits. A profile only fills options that are
+ * not given explicitly; the result's checked/unchecked lists show what ran.
+ * - art-only: geometry and materials may change; markers, clips and every keyframe stay.
+ * - materials-only: only materials, colors and textures may change.
+ * - animation-only: keyframes may change; geometry, markers and clip names stay.
+ */
+export type RevisionProfile='art-only'|'materials-only'|'animation-only';
+export const revisionProfiles:Record<RevisionProfile,Pick<RevisionOptions,'exactMotion'|'geometry'>>={
+ 'art-only':{exactMotion:true},
+ 'materials-only':{exactMotion:true,geometry:true},
+ 'animation-only':{geometry:true},
+};
 export type RevisionContract={metrics:Required<RevisionBudget>;markers:Marker[];clips:Clip[]};
 const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 const mul=(a:Matrix,b:Matrix)=>identity.map((_,i)=>{const r=i%4,c=i-r;return a[r]*b[c]+a[r+4]*b[c+1]+a[r+8]*b[c+2]+a[r+12]*b[c+3]});
@@ -128,8 +141,52 @@ function motionTracks(glb:Uint8Array){
  }
  return tracks;
 }
+/** World-space positions and triangle indices of every mesh node, keyed by its node-name path. */
+function meshGeometry(glb:Uint8Array){
+ const g=readGlb(glb),v=new DataView(glb.buffer,glb.byteOffset,glb.byteLength),out=new Map<string,{positions:number[];indices:number[]}>();
+ const bin=20+v.getUint32(12,true);
+ if(bin+8>glb.length||v.getUint32(bin+4,true)!==0x004e4942||g.buffers?.length!==1||g.buffers[0].uri!==undefined)
+  throw Error('Geometry comparison requires a self-contained GLB with one embedded BIN.');
+ const start=bin+8;
+ const read=(index:number,lanes:number)=>{
+  const a=g.accessors?.[index],view=g.bufferViews?.[a?.bufferView??-1],c=a?.componentType;
+  const width=c===5126||c===5125?4:c===5123?2:c===5121?1:0;
+  if(!a||!view||a.sparse||!width||(lanes===3)!==(c===5126))throw Error('Unsupported geometry accessor '+index+'.');
+  const stride=view.byteStride??lanes*width,base=start+(view.byteOffset??0)+(a.byteOffset??0),data:number[]=[];
+  if(base-start+(a.count-1)*stride+lanes*width>(g.buffers![0].byteLength))throw Error('Geometry accessor '+index+' is out of range.');
+  for(let i=0;i<a.count;i++)for(let k=0;k<lanes;k++){
+   const p=base+i*stride+k*width;
+   data.push(c===5126?v.getFloat32(p,true):c===5125?v.getUint32(p,true):c===5123?v.getUint16(p,true):v.getUint8(p));
+  }
+  return data;
+ };
+ const seen=new Map<string,number>();
+ const visit=(i:number,parent:Matrix,path:string)=>{
+  const n=g.nodes?.[i];if(!n)throw Error('Invalid node reference.');
+  const world=mul(parent,frame(n)),here=path+'/'+(n.name??'#'+i);
+  if(n.mesh!==undefined){
+   const count=(seen.get(here)??0)+1;seen.set(here,count);
+   const key=count>1?here+'#'+count:here;
+   const positions:number[]=[],indices:number[]=[];
+   for(const prim of g.meshes?.[n.mesh]?.primitives??[]){
+    const p=read(prim.attributes.POSITION,3),offset=positions.length/3;
+    for(let k=0;k<p.length;k+=3){const [x,y,z]=[p[k],p[k+1],p[k+2]];
+     positions.push(world[0]*x+world[4]*y+world[8]*z+world[12],world[1]*x+world[5]*y+world[9]*z+world[13],world[2]*x+world[6]*y+world[10]*z+world[14]);}
+    const ix=prim.indices===undefined?Array.from({length:p.length/3},(_,k)=>k):read(prim.indices,1);
+    for(const x of ix)indices.push(x+offset);
+   }
+   out.set(key,{positions,indices});
+  }
+  for(const child of n.children??[])visit(child,world,here);
+ };
+ for(const i of g.scenes?.[g.scene??0]?.nodes??[])visit(i,identity,'');
+ return out;
+}
 /** Keeps a shipped GLB's marker locations and animation API stable across art-only edits. */
 export function checkRevision(before:Uint8Array,next:Uint8Array, options:RevisionOptions={}){
+ if(options.profile!==undefined&&!Object.hasOwn(revisionProfiles,options.profile))
+  throw Error('Unknown revision profile: '+options.profile+'. Use '+Object.keys(revisionProfiles).join(', ')+'.');
+ if(options.profile)options={...revisionProfiles[options.profile],...Object.fromEntries(Object.entries(options).filter(([,v])=>v!==undefined))};
  const a=snapshotRevision(before),b=snapshotRevision(next);
  const meters=options.meters??.001,basis=options.basis??.0001,seconds=options.seconds??.001;
  if([meters,basis,seconds].some(v=>!Number.isFinite(v)||v<0))throw Error('Revision tolerances must be finite and nonnegative.');
@@ -176,6 +233,17 @@ export function checkRevision(before:Uint8Array,next:Uint8Array, options:Revisio
   }
   for(const k of nextTracks.keys())add('TRACK_ADDED',k,'Animation channel was added.');
  }
+ if(options.geometry===true){
+  const old=meshGeometry(before),nextGeometry=meshGeometry(next);
+  for(const [k,x] of old){
+   const y=nextGeometry.get(k);nextGeometry.delete(k);
+   if(!y){add('GEOMETRY_REMOVED',k,'Mesh node is absent.');continue;}
+   if(x.indices.length!==y.indices.length||x.positions.length!==y.positions.length||x.indices.some((v,i)=>v!==y.indices[i])){add('GEOMETRY_CHANGED',k,'Vertex or triangle topology changed.');continue;}
+   const moved=maxDelta(x.positions,y.positions);
+   if(moved>meters)add('GEOMETRY_CHANGED',k,`A vertex moved ${(moved*1000).toFixed(2)} mm.`);
+  }
+  for(const k of nextGeometry.keys())add('GEOMETRY_ADDED',k,'Mesh node was added.');
+ }
  // Say what this run did not compare, so a pass is never read as broader than it is.
  const checked:string[]=['markers','clips',...keys.filter(k=>budget[k]!==undefined).map(k=>'budget.'+k)];
  const unchecked:{area:string;reason:string;enable?:string}[]=[];
@@ -185,7 +253,9 @@ export function checkRevision(before:Uint8Array,next:Uint8Array, options:Revisio
  const unbudgeted=keys.filter(k=>budget[k]===undefined);
  if(unbudgeted.length)unchecked.push({area:'budget',reason:'No limit given for '+unbudgeted.join(', ')+'.',enable:'budget: {'+unbudgeted.map(k=>k+': <max>').join(', ')+'}'});
  if(!a.markers.length&&!a.clips.length)unchecked.push({area:'interface',reason:'The base asset has no sockets, colliders or clips, so there was no interface to protect.'});
- unchecked.push({area:'geometry',reason:'Mesh shape and protected regions are not compared by this contract. Use sculpt revision locks, face diffs or a rendered compare.'},
+ if(options.geometry===true)checked.push('geometry');
+ else unchecked.push({area:'geometry',reason:'Mesh shape was not compared.',enable:'geometry: true (or profile "materials-only" / "animation-only")'});
+ unchecked.push(
   {area:'materials',reason:'Material, color and texture changes are not compared by this contract.'});
- return {pass:issues.length===0,...outcome({ok:issues.length===0,checked,unchecked}),issues,before:a,after:b};
+ return {pass:issues.length===0,...outcome({ok:issues.length===0,checked,unchecked}),...(options.profile?{profile:options.profile}:{}),issues,before:a,after:b};
 }
