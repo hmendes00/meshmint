@@ -1,0 +1,280 @@
+# MeshMint roadmap after the 0.86.0 audit
+
+This plan follows an outside technical audit of 0.86.0 and a check of that
+audit against the source. It is a working document, not part of the SDK zip;
+`scripts/package-release.mjs` ships an allowlist and this file is not on it.
+
+## Direction
+
+**MeshMint is the asset compiler that knows what must stay true.** An agent
+writes or edits a recipe. MeshMint builds it and proves, with evidence, that
+budgets, sockets, colliders, clips, protected regions and play space survived.
+Every request either produces a visible result or fails with an explicit
+reason.
+
+That is the job Blender and Three.js are not designed for, and where MeshMint
+already leads: deterministic builds, named parts, structured errors and
+revision contracts. MeshMint should not try to become a general modeler (that
+means chasing Blender) or a renderer (that means chasing Three.js). Choose work
+by one test: *does this make an agent's edit more likely to be correct, or
+more provably correct?*
+
+Three principles follow.
+
+1. **No silent success.** An operation that does nothing, a check that did not
+   run, or a target that was missed is reported, never just absent. The fixes
+   on `claude/audit-quick-fixes` apply this to sculpt brushes, sculpt work
+   limits, clearance containment and revision contracts. The rest of the API
+   needs the same sweep (item 1.1 below).
+2. **Composable operators over named generators.** A new asset family should
+   be a recipe built from shared operators, not a new top-level function.
+3. **Decide by benchmark.** Large investments, such as adaptive sculpting, wait
+   until a benchmark of unseen tasks shows they are the bottleneck.
+
+## Done on `claude/audit-quick-fixes`
+
+| Fix | Where | Test |
+|---|---|---|
+| GLB `generator` reports the SDK version; `VERSION` exported | `src/version.ts`, `src/glb.ts` | `test/version.test.mjs` |
+| A sculpt level over `maxFieldEvaluations` falls back to the next level | `src/hero-sculpt.ts` | `test/hero-sculpt.test.mjs` |
+| Per-brush `report.brushes` plus `SCULPT_NO_EFFECT` warnings | `src/hero-sculpt.ts`, `cli.mjs` | `test/hero-sculpt.test.mjs` (checked against real rebuilds) |
+| Clearance zones buried in solid art fail as `enclosed` | `src/mesh-clearance.ts` | `test/mesh-clearance.test.mjs` |
+| revision-check lists `checked` and `unchecked` areas | `src/revision-contract.ts` | `test/revision-contract.test.mjs` |
+
+All 433 tests and the 41 release smoke checks pass. The six example GLBs are
+byte-identical to 0.86.0 except for the generator string. The brush analysis
+costs about 1.3× build time on a 64-brush sculpt at level 80 and little on
+typical sculpts.
+
+## Phase 1: finish the foundations (next)
+
+Sizes: **S** is a focused change in one module, **M** touches several modules
+plus docs, **L** is a new subsystem.
+
+### 1.1 Common report envelope and a silent-failure sweep (M, first)
+
+*Problem.* Each check invents its own result shape (`ok`, `pass`, `metTarget`,
+exit code 1 with stdout). Agents must learn every one, and "what was not
+checked" exists only in revision-check.
+
+*Plan.* Define one envelope and adopt it in every check and builder report:
+
+```ts
+type Outcome = {
+  ok: boolean;
+  checked: string[];                                   // what this run verified
+  unchecked: { area: string; reason: string; enable?: string }[];
+  warnings: { code: string; path: string; message: string }[];
+};
+```
+
+Then go through each builder and ask two questions. Can an input be accepted
+without changing the output? Can a target be missed without `ok: false`?
+Likely candidates: `buildLODs` (`metTarget` false but the build succeeds),
+`batchMeshes` (byte growth), `coral-fuse`, `adorn`, `outline-doctor`,
+`weight-transfer` and `retarget` (`skipped` channels).
+
+*Done when* every CLI command prints the envelope and a test in each module
+covers its no-op case.
+
+### 1.2 Batching guard and GPU instancing export (M)
+
+*Problem.* `batchMeshes` turned 64 shared boxes from 8 KB into 49 KB. The
+exporter cannot emit `EXT_mesh_gpu_instancing`.
+
+*Plan.*
+- Add a warning to the `batchMeshes` report when `after.bytes` exceeds
+  `before.bytes` by a configurable ratio (default 1.5) while the input
+  already shared mesh buffers.
+- Add `instancing: 'auto' | 'off'` to export. With `auto`, sibling nodes
+  that reference the same mesh and material and have no skin, animation or
+  marker children collapse into one node with
+  `EXT_mesh_gpu_instancing` TRANSLATION/ROTATION/SCALE accessors. List it
+  in `extensionsRequired`: a loader that ignores it would draw one copy
+  instead of 64. Keep `off` as the default for engines without support.
+- Teach `revision-contract`, `mesh-clearance`, `asset-fit` and `lod-review` to
+  expand instanced nodes. Today `asset-fit` and `lod-review` reject them, and
+  the others would count a single copy.
+- Add an `optimize` planner that reports sharing, instancing or batching per
+  group with the byte and draw-call cost of each, before it chooses.
+
+*Done when* 64 identical boxes export near the shared size with one draw call
+in an instancing engine, and every audit reads the result.
+
+### 1.3 Semantic LODs from the recipe (M)
+
+*Problem.* Collapsing triangles on low-poly hard-surface art misses targets:
+the lantern loses 2–3% at a requested 50%.
+
+*Plan.* Extend `LODLevel` with recipe-level edits applied before simplification:
+
+```json
+{"ratio":0.5,"maxError":0.02,
+ "drop":["trim-*","rivet-*"],
+ "sides":{"cylinder":8,"sphere":6},
+ "bevel":"off"}
+```
+
+- `drop` removes named parts (globs over part IDs). Sockets and colliders are
+  never dropped.
+- `sides` and `bevel` lower primitive tessellation, which only the recipe
+  knows.
+- Then run the existing meshoptimizer pass and the existing `lod-review`
+  silhouette and opening checks.
+- Report which edits produced which savings.
+
+*Done when* the starter lantern reaches 50% while `lod-review` still passes
+its openings, and the docs show recipe edits first and triangle collapse second.
+
+### 1.4 Open surfaces for cards and foliage (S–M)
+
+*Problem.* Authored `mesh` parts must be closed with positive volume
+(`src/editing.ts`, `closed()`). Leaves, hair cards, banners and decals are
+open by nature.
+
+*Plan.* Add `surface: 'closed' | 'open'` to mesh parts. Open parts skip the
+volume and closed-edge checks but still require consistent winding. They are
+excluded from boolean ops with a clear error, export `doubleSided` when asked,
+and are counted separately in topology reports.
+
+### 1.5 Revision profiles (S)
+
+*Problem.* The safe settings are opt-in (`exactMotion`). Changing the default
+would break existing contracts.
+
+*Plan.* Keep `checkRevision` options as they are, but add named profiles as
+the documented front door: `"profile": "art-only"` protects markers, clips,
+curves, colliders and budgets; `"materials-only"` also protects geometry by
+mesh hash. Profiles expand to explicit options, so the result's `checked`
+list states exactly what ran.
+
+### 1.6 Sculpt to textured asset (M)
+
+*Problem.* Sculpts export `POSITION` and `NORMAL` only. `unwrap` and
+`project` work on recipes, not sculpt output.
+
+*Plan.* Accept a hero-sculpt GLB, or the extracted mesh, as an input to
+`unwrap` (xatlas) and to `project` (normal maps from a fine level onto a
+coarse one). The plan is two `levels` from one sculpt: bake the detail of the
+high level into a normal map on the low level. This connects pieces that
+already exist; it is not retopology.
+
+### 1.7 Release hygiene (S)
+
+- Add a MeshMint `LICENSE` and state it in `package.json`.
+- Add `MIGRATION.md`: one entry per release covering changed report fields,
+  error codes and output bytes. Start with the new fields from the quick fixes.
+- Say in the SDK README that the source has a 400+ test suite, or ship a
+  `test/` subset, since the audit read its absence from the zip as having none.
+- Decide on npm publishing. `private: true` blocks it today.
+
+## Phase 2: the defining feature, constraint-aware revision (L)
+
+The audit's strongest idea, and the reason to finish Phase 1 first: every
+check it needs exists after Phase 1.
+
+```ts
+await reviseAsset({
+  recipe, base: previousGlb,
+  change: [{ knob: "arch.width", toward: "+", max: 0.35 }],
+  keep: { profile: "art-only", regions: ["left-wall", "floor"] },
+  require: {
+    clearance: [{ id: "walk", min: [-1.2, 0, -1], max: [1.2, 3.1, 1] }],
+    budget: { triangles: 3500, draws: 3 }
+  }
+});
+```
+
+**What it is.** It searches over *named numeric knobs* in the recipe: part
+dimensions, positions, counts, brush radii. These are declared in the recipe
+with a range. Each candidate is built and run through the Phase 1 checks:
+revision contract, mesh clearance, kit connectors, sculpt locks and budgets.
+It returns the best passing candidate, up to *n* alternatives, and for each
+unmet requirement the knob value where it broke.
+
+**What it is not.** It is not a geometric constraint solver over triangles.
+Building on knobs keeps it deterministic and explainable, and it reuses the
+compiler as is. It can gain smarter search, such as bisection on monotone
+knobs, without changing the API.
+
+**Steps.**
+1. Add a `knobs` block to the recipe schema.
+2. Write a candidate runner that applies knobs and evaluates checks, in
+   parallel worker threads.
+3. Add search: bisection per knob, then coordinate descent for 2–4 knobs.
+4. Report candidates with a diff to the base and a rendered compare when
+   Chromium is present.
+
+*Done when* "widen this doorway as much as the budget allows without moving
+the floor or sockets" runs as one call on the kit-release example.
+
+## Phase 3: composable operators (L, incremental)
+
+Replace growth by named generators (`ruin-arch`, `coral-growth`, stone
+courses) with a small set of recipe shapes. Each new generator is then
+expressed with them:
+
+| Operator | Start from | Unlocks |
+|---|---|---|
+| `sweep` (profile along a polyline or spline, with twist and scale) | extrude, lathe | cables, horns, rails, tentacles |
+| `loft` (variable cross-sections) | lathe | limbs, hulls, pillars |
+| `branch` (graph of nodes with radii, smooth joints) | `coral-growth.ts` | roots, trees, pipes, veins |
+| `scatter` (seeded placement on a surface with spacing) | `adorn` | rivets, leaves, rocks, scales |
+| `attach` (place a part on a named surface with normal alignment) | sockets, `asset-fit` | armor, eyes, accessories |
+| `fracture` (seeded planar cuts through Manifold) | the solid kernel | ruins, broken props |
+
+Rule from here on: `composeGameForm` kinds and new example assets must be
+built from operators. Port `ruin-arch` and `coral-growth` onto them as the
+proof, with byte-identical output or an entry in the migration notes.
+
+## Phase 4: adaptive sculpting (L, gated on benchmarks)
+
+A narrow-band sparse grid keeps every level's resolution near the surface. It
+refines cells where brushes smaller than the spacing sit or where curvature
+is high, and stays coarse elsewhere. This removes the cubic cost and the
+96-sample ceiling. Gate it on evidence: the brush-effect report now counts
+sub-grid brushes, so track how often agents hit `SCULPT_NO_EFFECT` and the
+work limit in benchmark runs before committing to it. Grab, inflate and
+smooth operations are a later step on top of this.
+
+## Not now, and why
+
+- **A unified half-edge mesh IR across all shapes.** It is the right long-term
+  shape, but it rewrites the compiler. Phases 1–3 deliver most of its value:
+  operators on recipes, and checks on the exported GLB.
+- **Automatic retopology, a full rig constraint graph, cloth and hair.** Each
+  of these is a product of its own. Hand that work to Blender, and keep
+  MeshMint's role to verify the result (weights, clips, sockets) on import.
+- **A real-time renderer.** Three.js and the engines own runtime. The room
+  runtime stays a thin adapter.
+
+## Benchmark harness (M, alongside Phase 1)
+
+Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
+tasks include widening a modular doorway, making 30 coherent props, an
+animation-safe material swap, a mobile LOD pass, and fixing a defect visible
+only from behind. Run them with the same model and budget each time. Score:
+
+- correctness against task checks;
+- silent failures, which weigh more heavily than explicit errors;
+- agent tool calls and tokens;
+- blind visual review where people are available.
+
+Rerun it per release, so the roadmap is steered by measured agent outcomes
+rather than feature counts.
+
+## Order
+
+| # | Item | Size | Why this order |
+|---|---|---|---|
+| 1 | 1.1 Report envelope and sweep | M | Every later feature reports through it |
+| 2 | 1.7 Release hygiene | S | Unblocks outside adoption cheaply |
+| 3 | 1.5 Revision profiles | S | Safe defaults without breaking contracts |
+| 4 | 1.2 Instancing and batching guard | M | Real size and draw-call wins for environments |
+| 5 | 1.3 Semantic LODs | M | A capability only a recipe compiler has |
+| 6 | Benchmark harness | M | Needed before Phases 2–4 decisions |
+| 7 | 1.4 Open surfaces | S–M | Unblocks foliage and cards |
+| 8 | 1.6 Sculpt to textured asset | M | Connects existing pieces |
+| 9 | Phase 2 `reviseAsset` | L | The defining feature, built on 1–5 |
+| 10 | Phase 3 operators | L | Stops generator sprawl |
+| 11 | Phase 4 adaptive sculpt | L | Only if benchmarks call for it |
