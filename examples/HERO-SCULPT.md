@@ -125,11 +125,67 @@ the rendered asset shows the need. Cost grows with sampled grid volume and
 brush count. The incremental mesh itself is not an authoring interface;
 change a named brush rather than post-editing generated triangle IDs.
 
+## Bake to a textured low mesh
+
+`sculpt-texture` turns one plan into a game-ready low mesh: the plan is built
+twice, a coarse level for the shape and a fine level for the detail. The coarse
+mesh is UV-unwrapped and the fine normals are ray-projected into a
+tangent-space normal map:
+
+```sh
+node cli.mjs sculpt-texture examples/starter-sculpt.json examples/starter-sculpt-texture.json out-baked
+```
+
+[starter-sculpt-texture.json](starter-sculpt-texture.json) is
+`{"low":{"level":20},"high":{"level":72},"resolution":1024}`. The output has
+`model.glb` (POSITION, NORMAL, TEXCOORD_0, TANGENT; the plan's palette slots
+as materials, each with the shared `normalTexture`; tint mode keeps COLOR_0),
+`normal.png`, `hit-mask.png` (green: found high surface, red: missed),
+`preview.png` (front view: high mesh, low mesh, low mesh with the map) and
+`report.json`. The starter bakes 2,834 low triangles from 38,440 high ones
+in about four seconds.
+
+- `low` is optional. Leave it out to use the plan's own result (its `levels`,
+  `maxTriangles` and `decimate`), or set `level` and/or `triangles` (the
+  triangle cap; it reduces only if the plan has `decimate`). This is not
+  retopology: the low mesh is the coarse extraction, with needle triangles
+  under 2% of the grid spacing collapsed so the UV kernel can chart it
+  (`low.collapsedNeedles`).
+- `high.level` is required and must be finer than the low level. The same
+  level is allowed only when the low mesh was decimated from it; otherwise
+  both meshes are identical and the request is an error. The high mesh is
+  never decimated and may have at most 50,000 triangles.
+- `resolution` (64–2048, default 512), `padding`, `hardEdges` and
+  `maxStretch` are the `unwrap` options. `maxDistance`, `maxAngle` and
+  `maxMissPercent` are the `project` options. `maxDistance` defaults to the
+  low grid spacing plus `decimate.maxError`, and `maxMissPercent` to 1.
+- Read `projection.missPercent` and the hit mask first. Misses above
+  `maxMissPercent` give `PROJECTION_MISS`; missed texels stay flat. A search
+  that hits nothing at all is an error. `normalMap.tiltedPercent` is the share
+  of hit texels tilted more than 2° from the low surface; a map with none
+  gives `SCULPT_TEXTURE_FLAT`. `BAKE_SKIPPED_TRIANGLES` counts triangles with
+  no baked texel at or around them; sub-texel triangles inside a chart are
+  only counted in `normalMap.subTexelTriangles`.
+- With `--strict` those target misses (and `SCULPT_TEXTURE_NO_DETAIL`) become
+  `diagnostics` with `severity: "error"`, `ok` is false and the exit code is
+  1. The files are still written, so you can inspect them.
+- `normalOnlyBrushes` lists brushes that change only the fine level. They reach
+  the asset through the normal map alone, so check them in a lit render. A
+  brush that the fine level cannot see either is a `SCULPT_NO_EFFECT`
+  warning.
+
+Finish regions stay per-triangle material slots on the low mesh, so their
+edges follow the coarse triangles. A normal map changes shading, not the
+outline (`unchecked: silhouette`); raise the low level when the outline reads
+as faceted at the gameplay camera. In code, call
+`textureHeroSculpt(plan, request, codec, {strict})` with the PNG codec from
+`bake/command.mjs`.
+
 ## What this does not replace
 
 The extractor emits an indexed, smooth-shaded triangle surface. It does not
-generate animation-friendly edge loops, artist retopology, UV seams, texture
-or displacement maps, facial shapes, or sculpt-to-skin weight transfer;
+generate animation-friendly edge loops, artist retopology, hand-placed UV
+seams, painted textures or displacement maps, facial shapes, or sculpt-to-skin weight transfer;
 nor does it import sculpt layers from Blender. A watertight triangle mesh is
 not proof it will deform cleanly. Use Blender or a dedicated pipeline when
 those are core to the assignment. Thin/sub-grid features can disappear or

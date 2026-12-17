@@ -87,7 +87,12 @@ export async function bakeMaterials(recipe:Recipe,options:UnwrapOptions,codec:Ba
  return bakePrepared(await prepareUnwrap(recipe,options),codec);
 }
 export type ProjectionSample={pixel:number;meshId:number;mesh:Mesh;indices:readonly number[];weights:V3;tangents:Float32Array};
-export function bakePrepared(prepared:Awaited<ReturnType<typeof prepareUnwrap>>,codec:BakeCodec,override?:(sample:ProjectionSample)=>V3|undefined){
+export type PreparedUnwrap=Awaited<ReturnType<typeof prepareUnwrap>>;
+export function bakePrepared(prepared:PreparedUnwrap,codec:BakeCodec,override?:(sample:ProjectionSample)=>V3|undefined){
+ return packBake(bakeTexels(prepared,codec,override),codec);
+}
+/** Rasterize every map into the prepared atlas and dilate the gutters (owner: 1 texel, 2 gutter); no PNG encoding yet. */
+export function bakeTexels(prepared:PreparedUnwrap,codec:BakeCodec,override?:(sample:ProjectionSample)=>V3|undefined){
  if(!codec||typeof codec.decode!=='function'||typeof codec.encode!=='function')return fail('$bake.codec','Pass PNG decode and encode callbacks.');
  const {scene,meshIDs,report:uvReport}=prepared;
  const maps=makeImages(uvReport.resolution),size=uvReport.resolution;
@@ -154,13 +159,18 @@ export function bakePrepared(prepared:Awaited<ReturnType<typeof prepareUnwrap>>,
  });
  const coverage=dilate(owner,size,uvReport.padding,keys.map(k=>maps[k]));
  if(!coverage.interiorPixels)return fail('$bake.resolution','No texels cover the selected mesh. Increase the atlas resolution.');
- const pngs=Object.fromEntries(keys.map(k=>{
-  const png=codec.encode(maps[k]);if(!(png instanceof Uint8Array)||png.length<45||png.length>2097152||
-   ![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((n,i)=>png[i]===n)||
-   new DataView(png.buffer,png.byteOffset).getUint32(16)!==size||new DataView(png.buffer,png.byteOffset).getUint32(20)!==size)
-   return fail('$bake.images.'+k,'Encoder must return a PNG under 2 MiB. Lower the resolution.');
-  return [k,png];
- })) as Record<Kind,Uint8Array>;
+ return {scene,meshes,maps,owner,coverage,skippedTriangles,styles,uvReport};
+}
+/** Encode one baked map, holding every codec to the same PNG size and header contract. */
+export function encodeMap(codec:BakeCodec,k:Kind,image:AtlasPixels){
+ const png=codec.encode(image),size=image.width;if(!(png instanceof Uint8Array)||png.length<45||png.length>2097152||
+  ![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((n,i)=>png[i]===n)||
+  new DataView(png.buffer,png.byteOffset).getUint32(16)!==size||new DataView(png.buffer,png.byteOffset).getUint32(20)!==size)
+  return fail('$bake.images.'+k,'Encoder must return a PNG under 2 MiB. Lower the resolution.');
+ return png;
+}
+export function packBake({scene,meshes,maps,coverage,skippedTriangles,styles,uvReport}:ReturnType<typeof bakeTexels>,codec:BakeCodec){
+ const pngs=Object.fromEntries(keys.map(k=>[k,encodeMap(codec,k,maps[k])])) as Record<Kind,Uint8Array>;
  const at=scene.images.length,material:Mat={name:'MeshMint bake',color:'#ffffff',roughness:1,metallic:1,texture:at,normal:at+1,orm:at+2,
   emissive:'#ffffff',emissiveMap:at+3,...(styles[0].doubleSided?{doubleSided:true}:{})};
  const allMaterials=[...scene.materials,material],allImages=[...scene.images,...keys.map(name=>({name:'bake-'+name,bytes:pngs[name]}))];

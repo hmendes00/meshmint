@@ -1,4 +1,4 @@
-import {compile, RecipeError, type Mesh} from './compile.js';
+import {compile, RecipeError, type Compiled, type Mesh} from './compile.js';
 import {bounds, cross, dot, minus, mul, plus, quat, rotate, times, unit} from './geometry.js';
 import {makeGLB} from './glb.js';
 import type {Unchecked} from './outcome.js';
@@ -350,18 +350,24 @@ export type HeroSculptReport= {
 export function buildHeroSculpt(plan:HeroSculptPlan){
  const s=setup(plan);
  if(s.decimateError!==undefined)return err('SCULPT_SIMPLIFY','$.decimate','Use buildHeroSculptAsync (or the hero-sculpt CLI) to load the geometry simplifier.');
- return buildSculpt(plan,s);
+ return exported(buildSculpt(plan,s));
 }
 /** Use the same deterministic field extraction, with optional mesh simplifier. */
 export async function buildHeroSculptAsync(plan:HeroSculptPlan){
  const s=setup(plan);
- return buildSculpt(plan,s,s.decimateError===undefined?undefined:await simplifyKernel());
+ return exported(buildSculpt(plan,s,s.decimateError===undefined?undefined:await simplifyKernel()));
 }
 /** Internal placement for compound authored forms that export as one static sculpt. */
 export async function buildPlacedSculptAsync(plan:HeroSculptPlan,placement:Transform&{ground?:boolean}){
  const s=setup(plan);
- return buildSculpt(plan,s,s.decimateError===undefined?undefined:await simplifyKernel(),placement);
+ return exported(buildSculpt(plan,s,s.decimateError===undefined?undefined:await simplifyKernel(),placement));
 }
+/** Internal: the compiled scene and grid spacing as well, for texture baking between two levels of one plan. */
+export async function buildHeroSculptScene(plan:HeroSculptPlan){
+ const s=setup(plan);
+ return buildSculpt(plan,s,s.decimateError===undefined?undefined:await simplifyKernel());
+}
+const exported=({scene:_scene,step:_step,...r}:ReturnType<typeof buildSculpt>)=>r;
 function meshTopology(ix:ArrayLike<number>,pts:readonly V3[]){
  const size=pts.length;
  const used=new Set<number>(),bad=new Set<number>(),edges=new Map<number,number>(),parents=Uint32Array.from({length:size},(_,i)=>i);
@@ -468,7 +474,7 @@ function brushEffects(s:ReturnType<typeof setup>,level:number,samples:Float64Arr
  for(let f=0;f<flips.length;f+=2)if(!surface[flips[f]])probe(flips[f],flips[f+1]);
  return s.brushNames.map((id,i)=>({id,affectedSamples:affected[i],flippedSamples:flipped[i],status:affected[i]?'visible':'no-effect'}));
 }
-function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:SculptSimplifier,placement?:Transform&{ground?:boolean}):{glb:Uint8Array;report:HeroSculptReport;preview:(view?:View,width?:number)=>string}{
+function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:SculptSimplifier,placement?:Transform&{ground?:boolean}):{glb:Uint8Array;report:HeroSculptReport;preview:(view?:View,width?:number)=>string;scene:Compiled;step:number}{
  const tries:HeroSculptReport['tries']=[];
  let mesh:ReturnType<typeof extract>|undefined,level=0;
  for(const q of s.levels){
@@ -551,5 +557,5 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
  const report={name:plan.name,id:s.meshId,level,grid,positions:pts.length,triangles:indices.length/3,bounds:box,
   primitives:active.length,materials:finish?{[s.base]:indices.length/3}:materialCounts,
   ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,ok:true,checked:['triangle-budget','topology','brush-effects'],unchecked:[],warnings};
- return {report,glb:makeGLB(compiled),preview:(view,width)=>render(compiled,view,width)};
+ return {report,glb:makeGLB(compiled),preview:(view,width)=>render(compiled,view,width),scene:compiled,step};
 }

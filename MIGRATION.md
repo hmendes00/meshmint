@@ -43,6 +43,27 @@ reports know what to expect.
   (`SCULPT_NO_EFFECT`), `ok`, `checked`, `unchecked`. The CLI prints each
   warning as a JSON line on stderr.
 
+### sculpt-texture (new)
+- New command `sculpt-texture <plan.json> <texture.json> <new-output-directory> [--strict]`
+  and `textureHeroSculpt(plan, request, codec, {strict})`. It builds a
+  hero-sculpt plan at a low and a high level, unwraps the low mesh and
+  projects the high normals into a normal map. Output: `model.glb`,
+  `normal.png`, `hit-mask.png`, `preview.png`, `report.json`. Request:
+  `{high:{level}, low?:{level?, triangles?}, resolution?, padding?,
+  hardEdges?, maxStretch?, maxDistance?, maxAngle?, maxMissPercent?}`.
+- Errors: `SCULPT_TEXTURE` (request fields; a high level not finer than an
+  undecimated low level; a high mesh over 50,000 triangles), `PROJECTION_MISS`
+  (no texel hit anything). Warnings: `PROJECTION_MISS`,
+  `BAKE_SKIPPED_TRIANGLES`, `SCULPT_TEXTURE_FLAT`, `SCULPT_TEXTURE_NO_DETAIL`
+  and the high level's `SCULPT_NO_EFFECT`. With `--strict` the first four
+  move to `diagnostics` (severity `error`), `ok` is false and the exit code
+  is 1; the files are still written.
+- `hero-sculpt`, `unwrap`, `bake` and `project` outputs are byte-identical.
+  Internally `prepareUnwrap` and `projectNormals` now share charting and
+  texel passes that also accept compiled scenes; `unwrap` copies COLOR_0
+  onto split UV vertices (recipes have no COLOR_0, so their output is
+  unchanged).
+
 ### mesh-clearance
 - Zones gain `windingNumber` and `enclosed`. A zone that no triangle touches
   but whose center is inside the exported surface is `enclosed: true` and

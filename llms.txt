@@ -16,7 +16,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - examples/OUTLINE-DOCTOR.md: visualize and repair an authored extrusion outline before recompiling a character
 - examples/WALK-AUTHOR.md: design side-on walk or run poses, airborne windows and planted boot contacts
 
-- examples/HERO-SCULPT.md: author and compile editable organic sculpt plans
+- examples/HERO-SCULPT.md: author and compile editable organic sculpt plans; bake one to a UV-mapped, normal-mapped low mesh (sculpt-texture)
 - examples/COMPLEX-RIG.md: bake constrained 3D articulated clips without replacing unrelated channels
 
 - examples/SCULPT-REVISION.md: patch named brushes and validate protected exported triangles

@@ -58,6 +58,7 @@ Usage: meshmint --version
        meshmint foot-plant <character.json> <ik.json> <new-output-directory>
        meshmint walk-author <recipe.json> <plan.json> <new-output-directory>
        meshmint hero-sculpt <plan.json> <new-output-directory>
+       meshmint sculpt-texture <plan.json> <texture.json> <new-output-directory> [--strict]
        meshmint form-build <plan.json> <new-output-directory>
        meshmint coral-fuse <plan.json> <fusion.json> <new-output-directory>
        meshmint form-revise <before.json> <next.json> <lock.json> <new-output-directory>
@@ -81,7 +82,7 @@ Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 
 Checks and builders that report through the shared envelope (`mesh-clearance`,
 `route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
-`lod`, `batch`, `retarget`, `bake`) add four fields to their report:
+`sculpt-texture`, `lod`, `batch`, `retarget`, `bake`) add four fields to their report:
 
 - `ok`: for a check, whether it passed (exit code 1 when false). A builder
   that returns has built its output, so `ok` is true and missed targets are

@@ -193,6 +193,7 @@ export {buildCharacterWardrobe,type WardrobePlan} from './character-wardrobe.js'
 export {walkAuthor,type WalkPlan} from './walk-author.js';
 
 export {buildHeroSculpt,buildHeroSculptAsync,type HeroSculptPlan,type SculptBrush,type SculptFinish,type SculptBrushEffect,type HeroSculptReport} from './hero-sculpt.js';
+export {textureHeroSculpt,type SculptTextureRequest} from './sculpt-texture.js';
 export {authorComplexRig,type ComplexRigPlan,type ReachChain} from './complex-rig.js';
 
 export {auditMeshClearance,inspectStaticGeometry,type MeshClearancePlan} from './mesh-clearance.js';

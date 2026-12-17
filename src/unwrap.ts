@@ -1,6 +1,6 @@
 import type {XAtlasModule,Mesh as AtlasMesh} from 'xatlas-wasm';
 import {compileAsync} from './compile-async.js';
-import {RecipeError,type Mesh} from './compile.js';
+import {RecipeError,type Compiled,type Mesh} from './compile.js';
 import {makeGLB} from './glb.js';
 import {cross,minus} from './geometry.js';
 import {auditUV,uvArea,type UVTriangle} from './uv-audit.js';
@@ -44,14 +44,13 @@ function remap(source:Mesh,m:AtlasMesh,size:number,metrics:UVTriangle[]){
  };
  const mesh:Mesh={...source,positions:copy(source.positions,3),normals:copy(source.normals,3),
   uvs:source.uvs?copy(source.uvs,2):channel,uvs2:channel,
-  ...(source.tangents?{tangents:copy(source.tangents,4)}:{}),
+  ...(source.tangents?{tangents:copy(source.tangents,4)}:{}),...(source.colors?{colors:copy(source.colors,3)}:{}),
   indices:m.vertexCount>65535?m.indices:Uint16Array.from(m.indices)};
  density.sort((a,b)=>a-b);
  return {mesh,charts:m.charts.length,uvVertices:m.vertexCount,maxStretch,chartIds:m.vertices.map(v=>v.chartIndex),
   localTexelsPerMeter:{min:density[0],median:density[density.length>>1],max:density.at(-1)}};
 }
-/** Add an independently audited bake-ready TEXCOORD_1 set without changing existing material UVs. */
-export async function prepareUnwrap(input:Recipe,opts:UnwrapOptions={}){
+function unwrapOptions(opts:UnwrapOptions){
  if(!opts||typeof opts!=='object'||Array.isArray(opts)||Object.keys(opts).some(k=>!['parts','resolution','padding','hardEdges','maxStretch'].includes(k)))
   return fail('$unwrap','Expected {parts?,resolution?,padding?,hardEdges?,maxStretch?}.');
  const {resolution=512,padding=4,hardEdges=true,maxStretch}=opts;
@@ -59,7 +58,25 @@ export async function prepareUnwrap(input:Recipe,opts:UnwrapOptions={}){
  if(!Number.isInteger(padding)||padding<1||padding>24||padding*3>=resolution)return fail('$unwrap.padding','Use 1–24 px, less than a third of the page size.');
  if(typeof hardEdges!=='boolean')return fail('$unwrap.hardEdges','Use true or false.');
  if(maxStretch!==undefined&&(typeof maxStretch!=='number'||!Number.isFinite(maxStretch)||maxStretch<1))return fail('$unwrap.maxStretch','Use a finite maximum edge-stretch ratio of at least 1.');
- const s=await compileAsync(input);
+ return {parts:opts.parts,resolution,padding,hardEdges,maxStretch};
+}
+/** Add an independently audited bake-ready TEXCOORD_1 set without changing existing material UVs. */
+export async function prepareUnwrap(input:Recipe,opts:UnwrapOptions={}){
+ const o=unwrapOptions(opts);
+ return chartScene(await compileAsync(input),o);
+}
+/** The same charting for an already compiled static scene, such as a sculpt extraction. */
+export async function prepareUnwrapScene(scene:Compiled,opts:UnwrapOptions={},kernel:ChartKernel={}){
+ return chartScene(scene,unwrapOptions(opts),kernel);
+}
+/**
+ * scale only enlarges the copy the UV kernel sees: it drops faces under its fixed area epsilon and merges vertices
+ * closer than its fixed distance epsilon, both of which a fine field extraction can produce. bruteForce:false trades
+ * a little packing density for much faster packing of few large charts.
+ */
+export type ChartKernel={scale?:number;bruteForce?:boolean};
+async function chartScene(s:Compiled,opts:ReturnType<typeof unwrapOptions>,{scale:chartScale=1,bruteForce=true}:ChartKernel={}){
+ const {resolution,padding,hardEdges,maxStretch}=opts;
  if(s.skins.length)return fail('$unwrap','Skinned UV remapping needs weight transfer and is not supported yet.');
  const ids=s.instances.map(i=>i.id);
  if(opts.parts!==undefined&&(!Array.isArray(opts.parts)||!opts.parts.length||new Set(opts.parts).size!==opts.parts.length||opts.parts.some(x=>!ids.includes(x))))
@@ -71,12 +88,12 @@ export async function prepareUnwrap(input:Recipe,opts:UnwrapOptions={}){
  try{
   for(const i of meshIDs){
    const m=s.meshes[i];
-   const e=atlas.addMesh({positions:m.positions,normals:m.normals,indices:m.indices,meshCountHint:meshIDs.length,
+   const e=atlas.addMesh({positions:chartScale===1?m.positions:m.positions.map(v=>v*chartScale),normals:m.normals,indices:m.indices,meshCountHint:meshIDs.length,
     ...(m.triangleMaterials?{faceMaterialData:Uint32Array.from(m.triangleMaterials)}:{})});
    if(e)return fail('$unwrap.parts','Could not chart '+m.name+': '+kernel.addMeshErrorString(e));
   }
   atlas.computeCharts({maxIterations:2,normalSeamWeight:hardEdges?1001:4,fixWinding:true});
-  const packOpts={padding,resolution,bilinear:true,bruteForce:true};
+  const packOpts={padding,resolution,bilinear:true,bruteForce};
   atlas.packCharts(packOpts);
   let density=atlas.texelsPerUnit;
   for(let retry=0;(atlas.atlasCount!==1||atlas.width>resolution||atlas.height>resolution)&&retry<9;retry++){
