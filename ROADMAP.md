@@ -221,6 +221,16 @@ benchmark's silhouette rasterizer is the seed. *Done when* `lod-review` and
 `compare` run with no browser and match the Chromium results on the starter
 assets within a stated tolerance.
 
+*Status: mostly done.* `meshmint preview <recipe|glb> <out>` renders a
+contact sheet (iso, front, right, top, or `--orbit N`) with lit, `--toon`
+and `--outline` shading, in about 150–210 ms at 512 px. `lod-review` runs on
+it with no browser and gives the same verdicts as Chromium. Alpha IoU
+against Chromium is at least 0.99 on the lantern at 128 px and 0.97–0.99 on
+the warden at 128–256 px. Not done: a CPU mode for `compare`. That needs a
+PBR color metric, and silhouette and layout checks cover most uses without
+it. Open questions: BLEND materials are drawn unsorted, and the iso view is
+2:1 dimetric (30°) rather than true isometric.
+
 ### D2 Engine-ready export presets (M)
 `--engine godot|unity|unreal|three` sets node naming for colliders and LODs
 (Godot `-col`/`-colonly`, Unity `_LOD0..n` groups, Unreal `UCX_`), pivot and
