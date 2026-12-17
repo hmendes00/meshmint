@@ -46,12 +46,14 @@ try{
  const release={name,version,description,type,private:true,bin,engines,exports};
  await writeFile(join(sdk,'package.json'),JSON.stringify(release,null,2)+'\n');
  const help=call(process.execPath,['cli.mjs','--help'],sdk);
- await writeFile(join(sdk,'docs/CLI.md'),'# MeshMint command index\n\nRun commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --strict`. See the [SDK quick start](../README.md).\n\n'+'```text\n'+help+'\n```\n');
+ // Hand-written sections after the generated command list (## headings in docs/CLI.md) ship too.
+ const sections=(await readFile(join(root,'docs/CLI.md'),'utf8')).split(/\n(?=## )/).slice(1).join('\n');
+ await writeFile(join(sdk,'docs/CLI.md'),'# MeshMint command index\n\nRun commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --strict`. See the [SDK quick start](../README.md).\n\n'+'```text\n'+help+'\n```\n'+(sections?'\n'+sections.trimEnd()+'\n':''));
  const expected=(await files(join(root,'src'))).filter(p=>p.endsWith('.ts')&&!p.endsWith('.d.ts')).map(p=>p.slice(0,-3));
  const existing=new Set(await files(join(sdk,'dist')));
  for(const p of expected)for(const ext of ['.js','.d.ts'])assert.ok(existing.has(p+ext),'Missing built entry '+p+ext);
  const payload=await files(sdk);
- const index=new Set(payload),declared=new Set([...staticFiles,'README.md','AGENTS.md','llms.txt','THIRD_PARTY.md','docs/RECIPES.md','docs/CLI.md','package.json']);
+ const index=new Set(payload),declared=new Set([...staticFiles,'README.md','AGENTS.md','llms.txt','THIRD_PARTY.md','docs/RECIPES.md','docs/CLI.md','MIGRATION.md','package.json']);
  for(const p of payload){
   assert.ok(declared.has(p)||/^dist\/.+\.(?:m?js|d\.ts|wasm)$/.test(p),'Unexpected SDK payload: '+p);
   if(!p.endsWith('.md'))continue;
