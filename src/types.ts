@@ -86,6 +86,8 @@ export type Report = {
   name:string; units:'m'; up:'+Y'; front:'+Z'; bounds:Bounds;
   triangles:number; uniqueTriangles:number; vertices:number;
   meshInstances:number; uniqueMeshes:number; materials:number; bytes:number; textures:number; uvMeshes:number; primitives:number; uniquePrimitives:number;
+  /** Present when the GLB was exported with instancing:'auto'. */
+  instancing?:{groups:number;instancedNodes:number;drawCallsSaved:number};
   parts:{id:string; triangles:number; bounds:Bounds; topology?:FaceTopology}[]; diagnostics:Diagnostic[];
   sockets:SocketFrame[]; colliders:ColliderFrame[];
   lights?:readonly PointLightRecipe[];

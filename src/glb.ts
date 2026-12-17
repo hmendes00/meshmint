@@ -57,7 +57,12 @@ export function makeGLB(s:Compiled):Uint8Array{
   ...(m.doubleSided?{doubleSided:true}:{})
  }));
 
- const nodes:object[]=s.nodes.map(n=>({name:n.exportName??n.name,...(n.skin===undefined?{translation:n.translation,rotation:n.rotation,scale:n.scale}:{}),...(n.children.length?{children:n.children}:{}),...(n.mesh!==undefined?{mesh:n.mesh}:{}),...(n.extras?{extras:n.extras}:{}),...(n.skin!==undefined?{skin:n.skin}:{})}));
+ const instancingKey='EXT_mesh_gpu_instancing',instanced=s.nodes.some(n=>n.gpuInstances);
+ const instancing=(n:typeof s.nodes[number])=>n.gpuInstances?{extensions:{[instancingKey]:{attributes:{
+  TRANSLATION:put(Float32Array.from(n.gpuInstances.flatMap(x=>x.translation)),'VEC3'),
+  ROTATION:put(Float32Array.from(n.gpuInstances.flatMap(x=>x.rotation)),'VEC4'),
+  SCALE:put(Float32Array.from(n.gpuInstances.flatMap(x=>x.scale)),'VEC3')}}}}:{};
+ const nodes:object[]=s.nodes.map(n=>({...instancing(n),name:n.exportName??n.name,...(n.skin===undefined?{translation:n.translation,rotation:n.rotation,scale:n.scale}:{}),...(n.children.length?{children:n.children}:{}),...(n.mesh!==undefined?{mesh:n.mesh}:{}),...(n.extras?{extras:n.extras}:{}),...(n.skin!==undefined?{skin:n.skin}:{})}));
  const lightKey='KHR_lights_punctual',activeLights=s.lights??[];
  const allRoots=activeLights.length?[...s.roots]:s.roots;
  activeLights.forEach((l,i)=>{allRoots.push(nodes.length);nodes.push({
@@ -93,7 +98,7 @@ export function makeGLB(s:Compiled):Uint8Array{
  });
  const skins=s.skins.map(x=>({name:x.name,skeleton:x.skeleton,joints:x.joints,inverseBindMatrices:put(x.inverse,'MAT4')}));
  const nearest=s.images.some(x=>x.nearest);
- const json=new TextEncoder().encode(JSON.stringify({asset:{version:'2.0',generator:'MeshMint '+VERSION},scene:0,scenes:[{name:s.report.name,nodes:allRoots}],nodes,meshes,materials,...lightExtensions,...(skins.length?{skins}:{}),...(animations.length?{animations}:{}),...(images.length?{images,textures:images.map((_,source)=>({source,...(s.images[source].nearest?{sampler:0}:{})})),...(nearest?{samplers:[{magFilter:9728,minFilter:9728,wrapS:33071,wrapT:33071}]}:{})}:{}),buffers:[{byteLength:size}],bufferViews:views,accessors:access}));
+ const json=new TextEncoder().encode(JSON.stringify({asset:{version:'2.0',generator:'MeshMint '+VERSION},scene:0,scenes:[{name:s.report.name,nodes:allRoots}],nodes,meshes,materials,...lightExtensions,...(instanced?{extensionsUsed:[...(lightExtensions.extensionsUsed??[]),instancingKey],extensionsRequired:[instancingKey]}:{}),...(skins.length?{skins}:{}),...(animations.length?{animations}:{}),...(images.length?{images,textures:images.map((_,source)=>({source,...(s.images[source].nearest?{sampler:0}:{})})),...(nearest?{samplers:[{magFilter:9728,minFilter:9728,wrapS:33071,wrapT:33071}]}:{})}:{}),buffers:[{byteLength:size}],bufferViews:views,accessors:access}));
  const j=pad(json.length),output=new Uint8Array(28+j+size),d=new DataView(output.buffer);
  d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,output.length,true);
  d.setUint32(12,j,true);d.setUint32(16,0x4e4f534a,true);output.fill(0x20,20,20+j);output.set(json,20);

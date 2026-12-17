@@ -38,6 +38,17 @@ reports know what to expect.
   `GEOMETRY_CHANGED`, `GEOMETRY_REMOVED`, `GEOMETRY_ADDED`. Contracts without
   these keys behave as before.
 
+### Export
+- `build`/`buildAsync` accept `instancing: 'off' | 'auto'` (default `off`,
+  output unchanged). `auto` merges sibling leaf nodes that draw the same mesh
+  into one node with `EXT_mesh_gpu_instancing` in `extensionsRequired`;
+  `report.instancing` gives groups, instanced nodes and draw calls saved. CLI:
+  `--instancing` on the build command.
+- New `optimize <recipe.json>` command and `planExport()` compare shared,
+  instanced and batched exports.
+- mesh-clearance, inspectStaticGeometry and revision-check read
+  instanced exports (triangles and geometry are expanded per instance).
+
 ### Shared envelope
 - `route-clearance`, `character-silhouette`, `premiumGate`, `buildLODs`,
   `batchMeshes`, `retargetMotion` and `bake` reports gain `ok`, `checked`,

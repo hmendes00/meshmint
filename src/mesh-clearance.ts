@@ -7,7 +7,8 @@ export type MeshClearancePlan={zones:readonly {id:string;min:V3;max:V3}[]};
 type Mat=readonly number[];
 type Accessor={componentType:number;count:number;type:string;bufferView:number;byteOffset?:number;normalized?:boolean;sparse?:unknown};
 type Primitive={mode?:number;indices?:number;attributes?:{POSITION?:number};targets?:unknown[];extensions?:Record<string,unknown>};
-type Node={name?:string;mesh?:number;children?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;matrix?:Mat;skin?:number;weights?:number[]};
+type Node={name?:string;mesh?:number;children?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;matrix?:Mat;skin?:number;weights?:number[];
+ extensions?:{EXT_mesh_gpu_instancing?:{attributes?:{TRANSLATION?:number;ROTATION?:number;SCALE?:number}}}};
 type Document={scene?:number;scenes?:{nodes?:number[]}[];nodes?:Node[];meshes?:{primitives:Primitive[];weights?:number[]}[];
  buffers?:{byteLength:number;uri?:string}[];bufferViews?:{buffer:number;byteOffset?:number;byteLength:number;byteStride?:number}[];
  accessors?:Accessor[];animations?:unknown[];extensionsRequired?:string[]};
@@ -41,7 +42,7 @@ function triangleStream(bytes:Uint8Array){
  let g:Document;
  try {g=JSON.parse(new TextDecoder().decode(bytes.subarray(20,end)));}catch{ return fail('$asset','Malformed GLB JSON.');}
  if(!g||g.buffers?.length!==1||g.buffers[0].uri!==undefined||!Number.isSafeInteger(g.buffers[0].byteLength)||g.buffers[0].byteLength>v.getUint32(end,true)||
-   g.animations?.length||g.extensionsRequired?.length)return fail('$asset','Use a plain static GLB without animations, compressed geometry, or required extensions.');
+   g.animations?.length||g.extensionsRequired?.some(x=>x!=='EXT_mesh_gpu_instancing'))return fail('$asset','Use a plain static GLB without animations, compressed geometry, or required extensions other than EXT_mesh_gpu_instancing.');
  const positions=new Map<number,V3[]>();
  const readers=new Map<number,{count:number;read:(i:number,lane:number)=>number}>();
  let savedPositions=0;
@@ -74,6 +75,21 @@ function triangleStream(bytes:Uint8Array){
   });
   positions.set(i,p);return p;
  }
+ // EXT_mesh_gpu_instancing: one local TRS per instance, applied before the node's world transform.
+ const instanceFrames=(n:Node):Mat[]|undefined=>{
+  const at=n.extensions?.EXT_mesh_gpu_instancing?.attributes;if(!at)return undefined;
+  const lane=(i:number|undefined,type:string,lanes:number)=>{
+   if(i===undefined)return undefined;
+   const a=g.accessors?.[i],b=g.bufferViews?.[a?.bufferView??-1];
+   const stride=b?.byteStride??lanes*4,base=end+8+(b?.byteOffset??0)+(a?.byteOffset??0);
+   if(!a||!b||a.componentType!==5126||a.type!==type||a.sparse||a.count<1||a.count>65536||(a.byteOffset??0)+(a.count-1)*stride+lanes*4>b.byteLength)
+    return fail('$asset.nodes','Unsupported EXT_mesh_gpu_instancing accessor '+i+'.');
+   return {count:a.count,row:(j:number)=>Array.from({length:lanes},(_,k)=>v.getFloat32(base+j*stride+k*4,true))};
+  };
+  const t=lane(at.TRANSLATION,'VEC3',3),r=lane(at.ROTATION,'VEC4',4),s=lane(at.SCALE,'VEC3',3),count=t?.count??r?.count??s?.count;
+  if(!count||[t,r,s].some(x=>x&&x.count!==count))return fail('$asset.nodes','EXT_mesh_gpu_instancing attributes need one equal, nonzero count.');
+  return Array.from({length:count},(_,j)=>local({translation:t?.row(j) as V3|undefined,rotation:r?.row(j),scale:s?.row(j) as V3|undefined}));
+ };
  const scene=g.scenes?.[g.scene??0],done=new Set<number>();
  if(!scene||!Array.isArray(scene.nodes))return fail('$asset.scenes','No active scene.');
  const primitives:{node:string;primitive:number;positions:V3[];index?:ReturnType<typeof accessor>;world:Mat;count:number}[]=[];
@@ -91,13 +107,14 @@ function triangleStream(bytes:Uint8Array){
   if(n.mesh===undefined)continue;
   const mesh=g.meshes?.[n.mesh];
   if(!mesh||!Array.isArray(mesh.primitives)||n.skin!==undefined||n.weights?.length||mesh.weights?.length)return fail('$asset.nodes','Expected static unskinned triangle mesh.');
-  mesh.primitives.forEach((p,i)=>{
+  const copies=instanceFrames(n)?.map(f=>matmul(m,f))??[m];
+  for(const world of copies)mesh.primitives.forEach((p,i)=>{
    const pos=p.attributes?.POSITION;
    if((p.mode??4)!==4||pos===undefined||p.targets?.length||p.extensions?.KHR_draco_mesh_compression)return fail('$asset.meshes','Use plain position triangles without morph targets.');
    const rows=points(pos),ind=p.indices===undefined?undefined:accessor(p.indices,false),num=(ind?.count??rows.length)/3;
    count+=num;
    if(!Number.isInteger(num)||count>300000)return fail('$asset.meshes','Use at most 300,000 complete triangles in the active scene.');
-   primitives.push({node:n.name??'node-'+id,primitive:i,positions:rows,index:ind,world:m,count:num});
+   primitives.push({node:n.name??'node-'+id,primitive:i,positions:rows,index:ind,world,count:num});
   });
  }
  if(!count)return fail('$asset.meshes','The active scene contains no triangles.');

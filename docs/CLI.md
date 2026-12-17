@@ -4,7 +4,8 @@ Run commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --s
 
 ```text
 Usage: meshmint --version
-       meshmint <recipe.json> <output-directory> [--strict]
+       meshmint <recipe.json> <output-directory> [--strict] [--instancing]
+       meshmint optimize <recipe.json>
        meshmint ship-check <recipe.json> <ship.json>
        meshmint ship <recipe.json> <ship.json> <output-directory>
        meshmint inspect <recipe.json> [--strict]

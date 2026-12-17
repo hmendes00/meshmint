@@ -1,7 +1,8 @@
 import type {V3} from './types.js';
 import {outcome} from './outcome.js';
 type Matrix=readonly number[];
-type JsonNode={name?:string;children?:number[];matrix?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;mesh?:number;extras?:{meshmint?:{kind?:string;tag?:string;handedness?:V3;shape?:string;size?:V3}}};
+type JsonNode={name?:string;children?:number[];matrix?:number[];translation?:V3;rotation?:readonly number[];scale?:V3;mesh?:number;extras?:{meshmint?:{kind?:string;tag?:string;handedness?:V3;shape?:string;size?:V3;instances?:string[]}};
+ extensions?:{EXT_mesh_gpu_instancing?:{attributes?:{TRANSLATION?:number;ROTATION?:number;SCALE?:number}}}};
 type JsonGLB={scene?:number;scenes?:{nodes?:number[]}[];nodes?:JsonNode[];meshes?:{primitives:{mode?:number;indices?:number;attributes:{POSITION:number}}[]}[];accessors?:GlbAccessor[];buffers?:{uri?:string;byteLength:number}[];bufferViews?:{buffer:number;byteOffset?:number;byteLength:number;byteStride?:number}[];textures?:unknown[];animations?:{name?:string;samplers:{input:number;output:number;interpolation?:string}[];channels?:{sampler:number;target:{node?:number;path:string}}[];extras?:{meshmint?:{loop?:boolean}}}[]};
 type GlbAccessor={count:number;min?:number[];max?:number[];bufferView?:number;byteOffset?:number;componentType?:number;type?:string;sparse?:unknown};
 type Marker={id:string;kind:'socket'|'collider';tag?:string;handedness?:V3;shape?:string;size?:V3;world:Matrix};
@@ -39,6 +40,12 @@ function readGlb(glb:Uint8Array):JsonGLB{
  if(size%4||size+20>glb.byteLength||size>32*1024*1024)throw Error('Invalid or oversized GLB JSON chunk.');
  return JSON.parse(new TextDecoder().decode(glb.subarray(20,20+size)));
 }
+function instanceCount(g:JsonGLB,n:JsonNode){
+ const at=n.extensions?.EXT_mesh_gpu_instancing?.attributes;if(!at)return 1;
+ const i=at.TRANSLATION??at.ROTATION??at.SCALE,count=i===undefined?undefined:g.accessors?.[i]?.count;
+ if(!Number.isSafeInteger(count)||count!<1)throw Error('Invalid EXT_mesh_gpu_instancing attributes on '+n.name+'.');
+ return count!;
+}
 /** Reads the export contract, not mesh quality or full glTF validity. */
 export function snapshotRevision(glb:Uint8Array):RevisionContract{
  const g=readGlb(glb), markers:Marker[]=[],clips:Clip[]=[];
@@ -69,7 +76,8 @@ export function snapshotRevision(glb:Uint8Array):RevisionContract{
    if(!Number.isSafeInteger(count)||count!<0)throw Error('Invalid primitive count.');
    const mode=p.mode??4;
    if(mode===4&&count!%3!==0)throw Error('Incomplete triangle.');
-   draws++; triangles+=mode===4?count!/3:mode===5||mode===6?Math.max(0,count!-2):0;
+   const copies=instanceCount(g,n);
+   draws++; triangles+=copies*(mode===4?count!/3:mode===5||mode===6?Math.max(0,count!-2):0);
   }
  }
  names.clear();
@@ -151,7 +159,7 @@ function meshGeometry(glb:Uint8Array){
  const read=(index:number,lanes:number)=>{
   const a=g.accessors?.[index],view=g.bufferViews?.[a?.bufferView??-1],c=a?.componentType;
   const width=c===5126||c===5125?4:c===5123?2:c===5121?1:0;
-  if(!a||!view||a.sparse||!width||(lanes===3)!==(c===5126))throw Error('Unsupported geometry accessor '+index+'.');
+  if(!a||!view||a.sparse||!width||(lanes>1)!==(c===5126))throw Error('Unsupported geometry accessor '+index+'.');
   const stride=view.byteStride??lanes*width,base=start+(view.byteOffset??0)+(a.byteOffset??0),data:number[]=[];
   if(base-start+(a.count-1)*stride+lanes*width>(g.buffers![0].byteLength))throw Error('Geometry accessor '+index+' is out of range.');
   for(let i=0;i<a.count;i++)for(let k=0;k<lanes;k++){
@@ -164,11 +172,18 @@ function meshGeometry(glb:Uint8Array){
  const visit=(i:number,parent:Matrix,path:string)=>{
   const n=g.nodes?.[i];if(!n)throw Error('Invalid node reference.');
   const world=mul(parent,frame(n)),here=path+'/'+(n.name??'#'+i);
-  if(n.mesh!==undefined){
-   const count=(seen.get(here)??0)+1;seen.set(here,count);
-   const key=count>1?here+'#'+count:here;
+  const at=n.extensions?.EXT_mesh_gpu_instancing?.attributes;
+  // GPU instances are compared like the separate nodes they replace: parent path plus instance name.
+  const copies:{key:string;world:Matrix}[]=n.mesh===undefined?[]:at?Array.from({length:instanceCount(g,n)},(_,k)=>{
+   const row=(i:number|undefined,lanes:number)=>i===undefined?undefined:read(i,lanes).slice(k*lanes,(k+1)*lanes);
+   const local=frame({translation:row(at.TRANSLATION,3) as V3|undefined,rotation:row(at.ROTATION,4),scale:row(at.SCALE,3) as V3|undefined});
+   return {key:path+'/'+(n.extras?.meshmint?.instances?.[k]??(n.name??'#'+i)+'#'+(k+1)),world:mul(world,local)};
+  }):[{key:here,world}];
+  for(const copy of copies){
+   const count=(seen.get(copy.key)??0)+1;seen.set(copy.key,count);
+   const key=count>1?copy.key+'#'+count:copy.key,world=copy.world;
    const positions:number[]=[],indices:number[]=[];
-   for(const prim of g.meshes?.[n.mesh]?.primitives??[]){
+   for(const prim of g.meshes?.[n.mesh!]?.primitives??[]){
     const p=read(prim.attributes.POSITION,3),offset=positions.length/3;
     for(let k=0;k<p.length;k+=3){const [x,y,z]=[p[k],p[k+1],p[k+2]];
      positions.push(world[0]*x+world[4]*y+world[8]*z+world[12],world[1]*x+world[5]*y+world[9]*z+world[13],world[2]*x+world[6]*y+world[10]*z+world[14]);}

@@ -10,6 +10,8 @@ import type {Recipe,Report,V3} from './types.js';
 export {applyFacePatch,diffFaces,diffFinishes} from './face-patch.js';
 export {define} from './types.js';
 export {VERSION} from './version.js';
+export {instanceNodes,type GpuInstance,type InstancingReport} from './instancing.js';
+import {instanceNodes} from './instancing.js';
 export {outcome,type Outcome,type OutcomeWarning,type Unchecked} from './outcome.js';
 export {RecipeError} from './compile.js';
 export {views} from './preview.js';
@@ -22,11 +24,22 @@ export type Asset={glb:Uint8Array;report:Report;preview:(view?:View,width?:numbe
  storyboard:(clip:string,seconds:readonly number[],view?:View,width?:number)=>string[];
 };
 /** Compiles locally and deterministically. No browser, renderer, or network needed. */
-export function build(recipe:Recipe,{strict=false,kernel}:{strict?:boolean;kernel?:SolidKernel}={}):Asset{
- return asset(compile(recipe,kernel),strict);
+export type ExportOptions={
+ /**
+  * 'auto' merges sibling leaf nodes that draw the same mesh into one node with
+  * EXT_mesh_gpu_instancing (listed in extensionsRequired). Leave 'off' (default)
+  * for engines or tools without that extension.
+  */
+ instancing?:'off'|'auto';
+};
+export function build(recipe:Recipe,{strict=false,kernel,instancing}:{strict?:boolean;kernel?:SolidKernel}&ExportOptions={}):Asset{
+ return asset(compile(recipe,kernel),strict,instancing);
 }
-function asset(s:Compiled,strict:boolean):Asset{
- const glb=makeGLB(s),r=s.report,b=s.recipe.budget;r.bytes=glb.byteLength;
+function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']='off'):Asset{
+ if(instancing!=='off'&&instancing!=='auto')throw new RecipeError([{code:'EXPORT_INSTANCING',path:'$export.instancing',message:'Use off or auto.',severity:'error'}]);
+ const exported=instancing==='auto'?instanceNodes(s):undefined;
+ const glb=makeGLB(exported?.scene??s),r=s.report,b=s.recipe.budget;r.bytes=glb.byteLength;
+ if(exported)r.instancing=exported.report;
  const limits=[['triangles',r.triangles,b?.triangles],['materials',r.materials,b?.materials],['textures',r.textures,b?.textures],['primitives',r.primitives,b?.primitives],['bytes',r.bytes,b?.bytes]] as const;
  for(const [key,actual,limit] of limits)if(limit!==undefined&&actual>limit){
   const detail=key==='materials'
@@ -57,8 +70,8 @@ export function snapOffset(from:Report,fromId:string,to:Report,toId:string):V3{
 }
 
 /** Loads the solid kernel only when a recipe uses CSG. */
-export async function buildAsync(recipe:Recipe,options:{strict?:boolean}={}):Promise<Asset>{
- return asset(await compileAsync(recipe),options.strict??false);
+export async function buildAsync(recipe:Recipe,options:{strict?:boolean}&ExportOptions={}):Promise<Asset>{
+ return asset(await compileAsync(recipe),options.strict??false,options.instancing);
 }
 
 export {createAtlas} from './atlas.js';
@@ -190,3 +203,4 @@ export {ruinArch,type RuinArchPlan} from './ruin-arch.js';
 export {coralGrowth,type CoralGrowthOptions,type CoralRoot,type CoralFork,type CoralSprigs} from './coral-growth.js';
 export {composeGameForm,type GameFormPlan,type FormEntry} from './game-form.js';
 export {fuseCoralForm,type CoralFusionSettings} from './coral-fuse.js';
+export {planExport,type ExportStrategy,type StrategyCost} from './optimize.js';

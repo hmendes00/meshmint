@@ -1,13 +1,14 @@
 import {outlinePath,outlineVertexLimit} from './outline-path.js';
 import {buildEditable,supportsFaceTopology,type ChartFrame} from './editing.js';
 import {prepareSkins,type Binding,type Skin} from './skin.js';
+import type {GpuInstance} from './instancing.js';
 import {clipsOf,type Clip} from './animation.js';
 import type {SolidKernel} from './solid.js';
 import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report} from './types.js';
 import {GeometryError,bounds,cross,dot,minus,mul,plus,quat,rotate,times,triangles,unit,zero} from './geometry.js';
 export type Mesh={ positions:Float32Array; normals:Float32Array; colors?:Float32Array; uvs?:Float32Array; compactUV?:true; uvs2?:Float32Array; tangents?:Float32Array; jointIndices?:Uint8Array; jointWeights?:Float32Array; compactWeights?:true; smooth?:boolean; indices:Uint16Array|Uint32Array; material:number; name:string; topology?:FaceTopology; triangleMaterials?:Uint16Array };
 export type Mat={name:string;color:string;roughness:number;metallic:number;texture?:number;uvTile?:number;normal?:number;normalScale?:number;orm?:number;occlusionStrength?:number;emissive?:string;emissiveMap?:number;alphaMode?:'OPAQUE'|'MASK'|'BLEND';alphaCutoff?:number;opacity?:number;doubleSided?:boolean};
-export type Node={name:string; exportName?:string; translation:V3; rotation:Q; scale:V3; mesh?:number; skin?:number; children:number[]; extras?:object};
+export type Node={name:string; exportName?:string; translation:V3; rotation:Q; scale:V3; mesh?:number; skin?:number; children:number[]; extras?:object; gpuInstances?:GpuInstance[]};
 export type Instance={id:string;mesh:number;world:(v:V3)=>V3};
 export type Compiled={recipe:Recipe; nodes:Node[]; roots:number[]; meshes:Mesh[]; materials:Mat[]; images:{name:string;bytes:Uint8Array;nearest?:true}[]; lights?:PointLightRecipe[]; clips:Clip[]; skins:Skin[]; instances:Instance[]; report:Report};
 export class RecipeError extends Error{
