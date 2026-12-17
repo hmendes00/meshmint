@@ -189,7 +189,8 @@ export async function textureHeroSculpt(plan:HeroSculptPlan,request:SculptTextur
  const lowOnly=new Set(lowReport.brushes.filter(b=>b.status==='no-effect').map(b=>b.id));
  const normalOnlyBrushes=highReport.brushes.filter(b=>b.status==='visible'&&lowOnly.has(b.id)).map(b=>b.id);
  // A brush the fine level cannot see either reaches neither the mesh nor the map.
- warnings.push(...highReport.warnings.map(({code,path,message})=>({code,path,message})));
+ warnings.push(...highReport.warnings.filter(w=>w.code==='SCULPT_NO_EFFECT').map(({code,path,message})=>({code,path,message})));
+ warnings.push(...lowReport.warnings.filter(w=>w.code==='SCULPT_LEVEL_FALLBACK').map(({code,path,message})=>({code,path:'$plan.levels',message})));
  const metProjectionBudget=pair.missPercent<=projection.maxMissPercent;
  if(!metProjectionBudget)
   warnings.push({code:'PROJECTION_MISS',path:'$texture.maxDistance',message:`${+pair.missPercent.toFixed(2)}% of texels found no high surface within ${projection.maxDistance} m (limit ${projection.maxMissPercent}%). Missed texels stay flat. Raise maxDistance, or check the hit mask.`});

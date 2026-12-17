@@ -38,6 +38,9 @@ reports know what to expect.
   level is tried. Before, the build failed with `SCULPT_WORK` at the first
   such level. `SCULPT_WORK` is now raised only when every level is over the
   limit, and it names the last level.
+- New warning `SCULPT_LEVEL_FALLBACK` when the build uses a coarser level
+  than the first listed (budget, topology or work limit). coral-fuse and
+  sculpt-texture pass it through.
 - New report fields: `brushes` (per-brush `affectedSamples`,
   `flippedSamples`, `status: "visible" | "no-effect"`), `warnings`
   (`SCULPT_NO_EFFECT`), `ok`, `checked`, `unchecked`. The CLI prints each
@@ -116,9 +119,8 @@ reports know what to expect.
   warnings: `DETAIL_DETACHED`, `DETAIL_NOT_ANIMATED`,
   `DETAIL_UV_NOT_INHERITED`. `adorn()` is unchanged. The CLI now prints this
   report instead of `{ok:true,details:N}`.
-- `coral-fuse`: new warnings `CORAL_LEVEL_SKIPPED` (default levels over the
-  field budget) and `CORAL_LEVEL_FALLBACK` (built coarser than the finest
-  level tried). Budget `primitives`, `materials` and `textures` are now
+- `coral-fuse`: new warning `CORAL_LEVEL_SKIPPED` (default levels over the
+  field budget). Budget `primitives`, `materials` and `textures` are now
   compared, not only type-checked. `checked` lists the budget checks. The
   CLI takes `ok` from the report and prints warnings on stderr.
 - `outline-doctor`: the report gains `checked`, `unchecked` and `warnings`.

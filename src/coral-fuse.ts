@@ -130,10 +130,6 @@ export async function fuseCoralForm(plan:GameFormPlan,settings:CoralFusionSettin
  const warnings:OutcomeWarning[]=[...result.report.warnings];
  const skipped=s.levels===undefined?defaults.filter(q=>!levels.includes(q)):[];
  if(skipped.length)warnings.push({code:'CORAL_LEVEL_SKIPPED',path:'$fusion.maxFieldEvaluations',message:`Default levels ${skipped.join(', ')} exceed ${maxFieldEvaluations} field evaluations and were not tried; the finest level tried was ${levels[0]}. Raise maxFieldEvaluations or shrink the form for more detail.`});
- if(result.report.level!==levels[0]){
-  const why=result.report.tries.filter(t=>t.level!==result.report.level).map(t=>t.level+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (lost topology)':' ('+t.triangles+' triangles)')).join(', ');
-  warnings.push({code:'CORAL_LEVEL_FALLBACK',path:'$fusion.levels',message:`Built at level ${result.report.level}, not ${levels[0]}: finer levels failed (${why}). Raise maxTriangles or maxError for more detail.`});
- }
  return {...result,report:{...result.report,warnings,checked:[...result.report.checked,'connected-components','size-budget','byte-budget','primitive-material-texture-budget'],
   bounds:actual.bounds,bytes:result.glb.length,
   fusion:{sourceBranches:graph.report.branches.map(b=>b.id),foundation:foundation.map(b=>b.id),replacedParts:replacedIds,

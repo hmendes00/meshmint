@@ -166,6 +166,16 @@ list states exactly what ran.
 
 ### 1.6 Sculpt to textured asset (M)
 
+*Status: shipped as `sculpt-texture`.* One plan builds a coarse low level and
+a fine high level. The low mesh is unwrapped and the high normals are
+projected into a normal map. The starter takes 3.7 s: 2,834 low triangles
+carry the detail of 38,440, with 0% projection misses. A lit PNG preview
+(high, low, low plus map) needs no Chromium. Follow-ups:
+- bake finish colors per texel, because finish regions still follow the
+  coarse triangles and look jagged;
+- the 50,000-triangle cap on the high mesh, inherited from `project`;
+- orbit views in the preview, which fold into D1.
+
 *Problem.* Sculpts export `POSITION` and `NORMAL` only. `unwrap` and
 `project` work on recipes, not sculpt output.
 

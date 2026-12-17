@@ -343,7 +343,7 @@ export type HeroSculptReport= {
  /** Per-brush contribution to the sampled grid of the chosen level, before any decimation. */
  brushes:SculptBrushEffect[];
  /** SCULPT_NO_EFFECT for every brush that leaves the extracted surface unchanged. */
- warnings:{code:'SCULPT_NO_EFFECT';path:string;brush:string;message:string}[];
+ warnings:({code:'SCULPT_NO_EFFECT';path:string;brush:string;message:string}|{code:'SCULPT_LEVEL_FALLBACK';path:string;message:string})[];
  ok:boolean; checked:string[]; unchecked:Unchecked[];
 };
 /** Compile a bounded procedural sculpt directly to a deterministic indexed, untextured glTF mesh. */
@@ -498,7 +498,12 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
  const {pts,indices,grid,step}=mesh;
  const brushes=brushEffects(s,level,mesh.samples,mesh.flips);
  const warnings=brushes.flatMap((b,i)=>b.status==='no-effect'?[{code:'SCULPT_NO_EFFECT' as const,path:'$.brushes.'+i,brush:b.id,
-  message:`Brush ${b.id} does not change the extracted surface at level ${level} (grid spacing ${+step.toFixed(4)} m). It is buried inside other volumes, removed by a later brush or mask, or smaller than the grid; enlarge or move it, or list a finer level first.`}]:[]);
+  message:`Brush ${b.id} does not change the extracted surface at level ${level} (grid spacing ${+step.toFixed(4)} m). It is buried inside other volumes, removed by a later brush or mask, or smaller than the grid; enlarge or move it, or list a finer level first.`}]:[]) as HeroSculptReport['warnings'];
+ // A coarser level than the first listed is a quiet loss of detail unless it is said.
+ if(level!==s.levels[0]){
+  const why=tries.filter(t=>t.level!==level).map(t=>t.level+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (lost topology)':' ('+t.triangles+' triangles)')).join(', ');
+  warnings.push({code:'SCULPT_LEVEL_FALLBACK',path:'$.levels',message:`Built at level ${level}, not ${s.levels[0]}: finer levels failed (${why}). Raise maxTriangles, maxError or maxFieldEvaluations for more detail.`});
+ }
  const areaNormals=pts.map(()=>[0,0,0]);
  const joined=Uint32Array.from(pts,(_,i)=>i);
  const find=(i:number):number=>{while(i!==joined[i]){joined[i]=joined[joined[i]];i=joined[i];}return i;};

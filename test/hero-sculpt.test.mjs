@@ -176,6 +176,9 @@ test('a level over the work limit falls back to the next level instead of failin
  assert.equal(r.report.level,24);
  assert.equal(r.report.tries[0].skipped,'work-limit');
  assert.ok(r.report.tries[0].fieldEvaluations>100000);
+ assert.deepEqual(r.report.warnings.map(w=>[w.code,w.path]),[['SCULPT_LEVEL_FALLBACK','$.levels']]);
+ assert.match(r.report.warnings[0].message,/level 24, not 90: finer levels failed \(90 \(work-limit\)\)/);
+ assert.deepEqual(buildHeroSculpt(plan(brushes,{levels:[24],maxFieldEvaluations:100000})).report.warnings,[]);
  assert.deepEqual(r.glb,buildHeroSculpt(plan(brushes,{levels:[24],maxFieldEvaluations:100000})).glb);
  assert.throws(()=>buildHeroSculpt(plan(brushes,{levels:[90,80],maxFieldEvaluations:100000})),/Level 80 needs .* field evaluations/);
 });
