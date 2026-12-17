@@ -1,4 +1,41 @@
-# Validate an LOD at gameplay size
+# Build and validate an LOD at gameplay size
+
+## Build the LOD: recipe edits first, triangle collapse second
+
+Triangle collapse alone rarely halves low-poly hard-surface art. Flat-shaded
+edges, material seams and extremes are locked, so the starter lantern only
+falls from 444 to 434 triangles at `"ratio": 0.5`. Remove detail where the
+recipe defines it, then let collapse handle what is left:
+
+```json
+{"levels":[
+  {"ratio":0.5,"maxError":0.01,"sides":4,"drop":["rib-1","rib-3","rib-5","rib-7"]}
+]}
+```
+
+`node cli.mjs lod examples/starter-lantern.json lod.json lod-out` writes a
+224-triangle `lod1.glb`, down from 444 drawn triangles, with no warnings.
+
+- `drop` lists part or group IDs. `*` matches any run of characters, so
+  `"trim-*"` works. A group with every child dropped is removed too. Dropping
+  a socket or collider, or a group that contains one, is an error. A pattern
+  that matches nothing gives an `LOD_DROP_UNMATCHED` warning.
+- `sides` caps the radial segments of cylinders, spheres, lathes and tubes.
+  Sphere rings scale down with it.
+- `"bevel": false` removes box and extrusion bevels.
+- `ratio` is measured against the base asset's drawn triangles, counting each
+  shared-mesh instance. Collapse then runs only for the remainder: the level
+  reports it as `collapseRatio`, set to `1` when the edits alone hit the target.
+- Each level reports `semantic`: the `dropped`, `resided` and `unbeveled`
+  part IDs, the `removedParts`, and `triangles.before`/`after` for the edits.
+  `maxError` bounds only the collapse step. Recipe edits change the shape on
+  purpose, so the report lists `recipe-edit-deviation` under `unchecked`.
+  Review the result as described below.
+
+Each level edits the original recipe on its own, so levels can use different
+edits.
+
+## Review the LOD
 
 A large prop can keep a 99% silhouette score and still lose the opening that
 identifies it. Use `lod-review` to require both a global overlap score and

@@ -49,6 +49,16 @@ reports know what to expect.
 - mesh-clearance, inspectStaticGeometry and revision-check read
   instanced exports (triangles and geometry are expanded per instance).
 
+### lod
+- LOD levels accept recipe edits applied before triangle collapse: `drop`
+  (part ID patterns), `sides` (radial cap) and `bevel: false`. Levels with
+  edits report `semantic` (`dropped`, `resided`, `unbeveled`, `removedParts`,
+  `triangles`) and `collapseRatio`, and add `recipe-edit-deviation` to
+  `unchecked`. New warning: `LOD_DROP_UNMATCHED`. New error code: `LOD_EDIT`.
+  Levels without these keys produce the same GLBs as before.
+- The `LOD_TARGET_MISSED` message now counts drawn triangles, each instance
+  of a shared mesh included, to match `report.triangles`.
+
 ### Shared envelope
 - `route-clearance`, `character-silhouette`, `premiumGate`, `buildLODs`,
   `batchMeshes`, `retargetMotion` and `bake` reports gain `ok`, `checked`,

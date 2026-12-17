@@ -79,6 +79,7 @@ export type {AtlasPixels,AtlasTarget,AtlasOptions} from './atlas.js';
 
 export {buildLODs} from './lod.js';
 export type {LODLevel, LODOptions} from './lod.js';
+export type {LODEdits} from './lod-edits.js';
 
 export {unwrap} from './unwrap.js';
 export type {UnwrapOptions} from './unwrap.js';

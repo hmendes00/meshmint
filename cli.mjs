@@ -495,7 +495,7 @@ try{
   await mkdir(out);
   const list=[series.base,...series.levels];
   const levels= list.map((l,i)=>({file:'lod'+i+'.glb',triangles:l.report.triangles,vertices:l.report.vertices,bytes:l.report.bytes,
-   ...(i?{ratio:l.ratio,maxError:l.maxError,meshes:l.metrics}:{})}));
+   ...(i?{ratio:l.ratio,maxError:l.maxError,...(l.semantic?{semantic:l.semantic,collapseRatio:l.collapseRatio}:{}),meshes:l.metrics}:{})}));
   await Promise.all(list.flatMap((l,i)=>[
    writeFile(join(out,'lod'+i+'.glb'),l.glb,{flag:'wx'}),
    writeFile(join(out,'lod'+i+'.svg'),l.preview('iso'),{flag:'wx'}),

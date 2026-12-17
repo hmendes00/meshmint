@@ -5,9 +5,11 @@ import {makeGLB} from './glb.js';
 import {render,type View} from './preview.js';
 import {sampleSurfaceDistance} from './surface-distance.js';
 import type {Recipe,V3} from './types.js';
-import {outcome,type OutcomeWarning} from './outcome.js';
+import {outcome,type OutcomeWarning,type Unchecked} from './outcome.js';
+import {applyLODEdits,type LODEdits} from './lod-edits.js';
 
-export type LODLevel={ratio:number;maxError:number};
+/** ratio is measured against the base asset. drop/sides/bevel edit the recipe first; collapse then covers what remains. */
+export type LODLevel={ratio:number;maxError:number}&LODEdits;
 export type LODOptions={levels:readonly LODLevel[];parts?:readonly string[];strict?:boolean};
 type Simplifier={ready:Promise<unknown>;supported:boolean;simplifyWithAttributes(
  indices:Uint32Array,positions:Float32Array,pstride:number,attributes:Float32Array,astride:number,weights:number[],lock:Uint8Array,
@@ -123,7 +125,7 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
  if(!Array.isArray(options.levels)||options.levels.length<1||options.levels.length>5)return fail('$lod.levels','Specify 1–5 LOD levels.');
  let ratio=1,allowed=0;
  for(const [i,l] of options.levels.entries()){
-  if(!op(l)||Object.keys(l).some(k=>!['ratio','maxError'].includes(k))||typeof l.ratio!=='number'||!(l.ratio>0&&l.ratio<ratio)||
+  if(!op(l)||Object.keys(l).some(k=>!['ratio','maxError','drop','sides','bevel'].includes(k))||(l.drop!==undefined&&(!Array.isArray(l.drop)||l.drop.length>64))||typeof l.ratio!=='number'||!(l.ratio>0&&l.ratio<ratio)||
     typeof l.maxError!=='number'||!(l.maxError>0&&l.maxError<=1000&&l.maxError>=allowed))return fail('$lod.levels.'+i,'Specify a decreasing 0–1 ratio and positive, nondecreasing maxError in local meters.');
   ratio=l.ratio;allowed=l.maxError;
  }
@@ -142,18 +144,42 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
   return {glb,report:state.report,preview:(view?:View,width?:number)=>render(state,view,width)};
  };
  const base=build(s),strict=options.strict??false,levels=[],warnings:OutcomeWarning[]=[];
+ // Drawn triangles: a shared mesh counts once per instance, as the game pays for it.
+ const selectedTriangles=(c:Compiled,keep:Set<number>)=>c.instances.reduce((n,x)=>n+(keep.has(x.mesh)?c.meshes[x.mesh].indices.length/3:0),0);
+ const baseTriangles=selectedTriangles(s,meshes);
+ let edited=false;
  for(const [index,l] of options.levels.entries()){
-  const patches=s.meshes.map((m,i)=>meshes.has(i)?reduce(kernel,m,l,'$lod.levels.'+index+'.meshes['+JSON.stringify(s.instances.find(x=>x.mesh===i)!.id)+']',strict):{mesh:m,metric:undefined});
+  const path='$lod.levels.'+index;
+  // Recipe edits first: a removed part or a coarser lathe beats any collapse of the full-detail mesh.
+  let c=s,keep=meshes,semantic;
+  if(l.drop!==undefined||l.sides!==undefined||l.bevel!==undefined){
+   const e=applyLODEdits(recipe,l,path);
+   c=await compileAsync(e.recipe);
+   const ids=new Set(c.instances.map(x=>x.id));
+   keep=new Set(c.instances.filter(x=>selected.has(x.id)).map(x=>x.mesh));
+   if(c.instances.some(x=>keep.has(x.mesh)&&!selected.has(x.id)))return fail(path,'Recipe edits left a shared mesh with unselected instances. Select all of its instances.');
+   const before=selectedTriangles(s,meshes),after=selectedTriangles(c,keep);
+   semantic={dropped:e.dropped,resided:e.resided,unbeveled:e.unbeveled,removedParts:sids.filter(id=>!ids.has(id)),
+    triangles:{before,after}};
+   if(e.unused.length)warnings.push({code:'LOD_DROP_UNMATCHED',path:path+'.drop',message:'No part ID matched '+e.unused.join(', ')+'.'});
+   if(e.dropped.length+e.resided.length+e.unbeveled.length)edited=true;
+  }
+  // ratio stays relative to the base asset, so collapse only covers what the edits left over.
+  const remaining=selectedTriangles(c,keep),ratio=remaining?Math.min(1,l.ratio*baseTriangles/remaining):1;
+  const collapse={ratio,maxError:l.maxError};
+  const patches=c.meshes.map((m,i)=>keep.has(i)&&ratio<1?reduce(kernel,m,collapse,path+'.meshes['+JSON.stringify(c.instances.find(x=>x.mesh===i)!.id)+']',strict):{mesh:m,metric:undefined});
   const previous=levels.at(-1)?.report??s.report;
-  const lod=build(variant(s,patches.map(q=>q.mesh),index+1));
-  if(strict&&lod.report.triangles>=previous.triangles)return fail('$lod.levels.'+index,'No additional triangle reduction. Raise maxError, reduce ratio, or use fewer levels.');
-  const metrics=patches.flatMap((p,i)=>p.metric?[{parts:s.instances.filter(x=>x.mesh===i).map(x=>x.id),...p.metric}]:[]);
-  levels.push({...lod,ratio:l.ratio,maxError:l.maxError,metrics});
+  const lod=build(variant(c,patches.map(q=>q.mesh),index+1));
+  if(strict&&lod.report.triangles>=previous.triangles)return fail(path,'No additional triangle reduction. Raise maxError, reduce ratio, or use fewer levels.');
+  const metrics=patches.flatMap((p,i)=>p.metric?[{parts:c.instances.filter(x=>x.mesh===i).map(x=>x.id),...p.metric}]:[]);
+  const reached=selectedTriangles({...c,meshes:patches.map(q=>q.mesh)},keep),wanted=Math.ceil(l.ratio*baseTriangles);
+  levels.push({...lod,ratio:l.ratio,maxError:l.maxError,...(semantic?{semantic,collapseRatio:ratio}:{}),metrics});
   // Missing a requested ratio is a result, not an error, unless strict; report it either way.
-  const path='$lod.levels.'+index,sum=(k:'before'|'target'|'after')=>metrics.reduce((n,m)=>n+m[k],0);
-  if(metrics.some(m=>!m.metTarget))warnings.push({code:'LOD_TARGET_MISSED',path,message:`Selected meshes reduced ${sum('before')} to ${sum('after')} triangles; ratio ${l.ratio} asked for ${sum('target')}. Seams, extremes and maxError ${l.maxError} m allowed no more collapses. Relax maxError, simplify the recipe, or exclude parts.`});
+  if(metrics.some(m=>!m.metTarget))warnings.push({code:'LOD_TARGET_MISSED',path,message:`Selected meshes reduced ${baseTriangles} to ${reached} triangles; ratio ${l.ratio} asked for about ${wanted}. Seams, extremes and maxError ${l.maxError} m allowed no more collapses. Relax maxError, drop parts or lower sides, or exclude parts.`});
   if(lod.report.triangles>=previous.triangles)warnings.push({code:'LOD_NO_REDUCTION',path,message:`Level ${index+1} has ${lod.report.triangles} triangles, no fewer than the previous level (${previous.triangles}).`});
  }
+ const unchecked:Unchecked[]=[{area:'silhouette',reason:'Rendered silhouette and openings at gameplay size were not compared.',enable:'lod-review'}];
+ if(edited)unchecked.push({area:'recipe-edit-deviation',reason:'Dropped parts and coarser sides change the shape beyond maxError by design; only the collapse step is bounded.',enable:'lod-review'});
  return {base,levels,...outcome({ok:true,checked:['seams-and-extremes','sampled-surface-error','triangle-targets'],
-  unchecked:[{area:'silhouette',reason:'Rendered silhouette and openings at gameplay size were not compared.',enable:'lod-review'}],warnings})};
+  unchecked,warnings})};
 }

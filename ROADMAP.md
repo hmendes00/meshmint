@@ -103,6 +103,12 @@ in an instancing engine, and every audit reads the result.
 
 ### 1.3 Semantic LODs from the recipe (M)
 
+*Status: shipped.* `drop` globs, a single `sides` cap and `bevel: false`.
+The lantern reaches 224 of 444 triangles (`sides: 4`, every other rib
+dropped), and strict `lod-review` passes at 128 px with IoU 0.996, three
+openings and two landmarks fully retained. Possible later step: per-shape
+`sides` caps.
+
 *Problem.* Collapsing triangles on low-poly hard-surface art misses targets:
 the lantern loses 2–3% at a requested 50%.
 
