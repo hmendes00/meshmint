@@ -178,6 +178,21 @@ test('operators build through MCP: scatter and attach report what they placed, a
  refused(await server.call('build',{recipeJson:{...recipe,parts:[recipe.parts[0],{id:'x',scatter:{on:'nope',item:{use:'q'},count:1}}]},out:'ops-2'}),'COMPONENT');
 });
 
+test('branch and loft build through MCP and report what they made, and the schema documents them',async()=>{
+ const recipe={name:'grove',palette:{bark:'#6e4b33',leaf:'#5b9e3c',wood:'#a7774a'},parts:[
+  {id:'tree',shape:'branch',material:'bark',grow:{depth:2,splits:2,seed:3},tips:{item:{shape:'sphere',radius:.2,sides:6,rings:4,material:'leaf'}}},
+  {id:'hull',shape:'loft',material:'wood',at:[1.5,0,0],path:[[0,0,-.5],[0,0,.5]],sections:[{radius:.1},{ellipse:[.3,.15]},{radius:.1}]}]};
+ const v=structured(await server.call('build',{recipeJson:recipe,out:'ops-3',strict:true}));
+ assert.equal(v.ok,true);
+ assert.deepEqual(v.operators.map(o=>[o.id,o.kind]),[['tree','branch'],['hull','loft']]);
+ assert.equal(v.operators[0].placed,4);assert.equal(v.operators[1].match,'points');
+ const branch=(await server.call('docs',{topic:'schema',entry:'branch'})).content[0].text;
+ assert.match(branch,/"grow"/);assert.match(branch,/"radiusFalloff"/);assert.match(branch,/branch tips item/);
+ assert.match((await server.call('docs',{topic:'schema',entry:'loft'})).content[0].text,/"interpolation"/);
+ assert.match((await server.call('docs',{topic:'operators'})).content[0].text,/## branch/);
+ refused(await server.call('build',{recipeJson:{...recipe,parts:[{...recipe.parts[0],grow:{depth:8,splits:4}}]},out:'ops-4'}),'BRANCH_LIMIT');
+});
+
 test('patch, lod, checks and docs',async()=>{
  const p=structured(await server.call('patch',{recipe:'lantern.json',parts:[{id:'rib-1',set:{material:'copper'}}],palette:{copper:'#b87333'},out:'next/lantern.json'}));
  assert.deepEqual(p.edits.parts.map(e=>e.id),['rib-1']);assert.equal(p.triangles.after,444);

@@ -1,15 +1,17 @@
-# Composable operators: sweep, scatter, fracture, attach
+# Composable operators: sweep, scatter, fracture, attach, branch, loft
 
-Four general recipe nodes cover work that otherwise needs a dedicated
+Six general recipe nodes cover work that otherwise needs a dedicated
 generator: cables, rails and hoops (`sweep`), rivets, rocks and grass
-(`scatter`), broken pillars and crates (`fracture`), and eyes, handles and hats
-(`attach`). They are ordinary recipe nodes. Knobs, `revise`, `inspect`,
+(`scatter`), broken pillars and crates (`fracture`), eyes, handles and hats
+(`attach`), trees, roots, pipes and coral (`branch`), and hulls, limbs and
+bottles (`loft`). They are ordinary recipe nodes. Knobs, `revise`, `inspect`,
 `preview`, `lod` and `--engine` work on them unchanged. Each one is
 deterministic: the same recipe gives the same GLB bytes. A recipe that does not
 use them builds exactly as before.
 
 ```sh
 node cli.mjs preview examples/operator-combined-stash.json look-1
+node cli.mjs preview examples/operator-branch-tree.json look-2
 node cli.mjs examples/operator-scatter-rocks.json rocks-out --strict --instancing
 ```
 
@@ -20,6 +22,10 @@ node cli.mjs examples/operator-scatter-rocks.json rocks-out --strict --instancin
 | [operator-fracture-pillar.json](operator-fracture-pillar.json) | Broken pillar: a fluted column cut by seeded, mostly level planes with the top pieces removed, a fallen drum split once, chips scattered around |
 | [operator-attach-critter.json](operator-attach-critter.json) | Moss slime: eyes, horns and a hat attached to a sphere by direction, seated with `embed` |
 | [operator-combined-stash.json](operator-combined-stash.json) | Abandoned stash: all four together, with a barrel, hoops, rivets, a lantern on the lid, a smashed crate, a rope and stones |
+| [operator-branch-tree.json](operator-branch-tree.json) | Stylized oak: a seeded `grow` tree with a crown of leaf clusters at its `tips`, and knobs for depth, angle and trunk length |
+| [operator-branch-roots.json](operator-branch-roots.json) | Old stump: explicit nodes with `via` points, a flat-cut root cap, a forked root and tapering round tips |
+| [operator-loft-boat.json](operator-loft-boat.json) | Rowboat: a hull lofted from four profiles and hollowed by a smaller loft, with seats, oars and a `beam` knob on a section scale |
+| [operator-combined-camp.json](operator-combined-camp.json) | Lakeside camp: a grown tree with crowns, a canoe lofted from ellipses, a lantern attached to a post, a mooring rope and scattered stones |
 
 The report's `operators` list says what each operator did. Warnings appear in
 `diagnostics` as usual, so `--strict` stops on them.
@@ -151,6 +157,90 @@ its origin on the surface, so a centered item sinks halfway and warns. Set
 `ATTACH_ITEM`, `ATTACH_WHERE`, `ATTACH_TARGET`, `ATTACH_FACE`, `ATTACH_POINT`,
 `ATTACH_MISS`.
 
+## branch: a graph of radii as one welded mesh
+
+`branch` is a part shape. It turns a tree of points with radii into one
+closed mesh: tubes between the nodes, smooth convex joints where limbs meet,
+and capped ends. Give either explicit `nodes` or seeded `grow`.
+
+```json
+{"id":"stump","shape":"branch","material":"bark","shade":"smooth","crease":70,
+ "nodes":[{"id":"top","at":[0,0.62,0],"radius":0.26},
+  {"id":"base","parent":"top","at":[0,0.18,0],"radius":0.31},
+  {"id":"root-a","parent":"base","at":[0.7,-0.02,0.1],"radius":0.03,"base":0.15,"via":[[0.3,0.1,0.03]]},
+  {"id":"root-b","parent":"base","at":[-0.6,-0.02,0.4],"radius":0.03,"base":0.15}],
+ "rootCap":"flat","tipCap":"round"}
+{"id":"tree","shape":"branch","material":"bark",
+ "grow":{"depth":3,"splits":2,"angle":35,"length":1,"radius":0.1,"seed":4},
+ "tips":{"item":{"use":"crown"},"count":2,"spread":0.2}}
+```
+
+| Field | Meaning |
+|---|---|
+| `nodes` | 2–512 nodes. The first is a root. Each other node names its `parent` by `id` or index (an earlier node) and gives `at` and `radius`. `base` is the radius where its limb leaves the parent (default: the parent's radius, or at a fork the area-preserving share of it). `via` adds up to 8 points along the limb. `sides` overrides the ring sides for that limb |
+| `grow` | seeded growth instead of `nodes`: `depth` (0–8 fork levels), `splits` (1–4 children per fork, default 2), `angle` (degrees from the parent, default 35), `length` (trunk length, default 1), `radius` (trunk radius, default 0.1), `lengthFalloff` (default 0.75), `radiusFalloff` (default 0.65), `seed`, `gravity` (-1 to 1: droop or lift), `gnarl` (0–1 bend and jitter, default 0.2), `spin` (degrees each level turns, default 137.5), `leader` (one child keeps going straight), `direction` (default +Y) |
+| `sides` / `minSides` | ring sides for the thickest limb (default 8) and the least any limb gets (default 4). Thinner limbs get fewer, by the square root of their radius |
+| `curve`, `steps` | `catmull-rom` (default, 3 steps per segment) or `linear` (1 step) through each limb's nodes and `via` points |
+| `tipCap`, `rootCap` | `round` (a low dome) or `flat`. Defaults: round tips, flat root |
+| `maxTriangles` | refuse a larger mesh (default 20000, at most 80000) |
+| `tips` | items at the free ends, as `scatter` places them: `item`, `count` per tip (1–16), `spread` (meters around the tip), `scale`, `yaw`, `offset` (along the tip direction), `align` (default false: items stay upright), `seed`, `minDepth` (only tips at least this many forks deep) |
+
+Every joint is the convex hull of the rings that meet there, so the mesh is
+watertight and 2-manifold by construction: no seams, and no tube passes
+through another. Rings move out along their limbs until the hull clears them.
+When a limb is too short for its fork, `BRANCH_JOINT` names it; with `grow`
+the message suggests a wider `angle`, less `gravity`, a thinner `radius` or
+another `seed`. Grown trees are deterministic and stable: each node's
+randomness comes from its place in the tree, so raising `depth` adds limbs
+and keeps the ones already there. A child's radius is capped at a tenth of its
+length, so falloffs do not make stubby limbs.
+
+The report gives `nodes`, `segments`, `joints`, `tips`, `maxDepth` (the most
+forks between a tip and the root), `triangles`, and `placed` for tip items.
+Tip copies are named `<id>.tip-0`, `<id>.tip-1`, ... At most 512 copies.
+Errors: `BRANCH`, `BRANCH_NODES`, `BRANCH_GROW`, `BRANCH_JOINT`,
+`BRANCH_LIMIT` (too many nodes, or over `maxTriangles`), `BRANCH_TIPS`.
+
+## loft: blended sections along a path
+
+`loft` is a part shape. It places cross-sections along a path and blends
+between them: a hull from a few rib profiles, a limb from circles of changing
+size, a bottle from a circle that turns square.
+
+```json
+{"id":"hull","shape":"loft","material":"wood",
+ "path":[[0,0,-1.1],[0,0,1.1]],"curve":"linear","interpolation":"smooth",
+ "sections":[
+  {"at":0,"profile":[[-0.42,0.34],[-0.3,-0.16],[0,-0.22],[0.3,-0.16],[0.42,0.34]]},
+  {"at":0.45,"profile":[[-0.55,0.3],[-0.36,-0.24],[0,-0.3],[0.36,-0.24],[0.55,0.3]],"scale":1},
+  {"at":1,"profile":[[-0.03,0.5],[-0.015,-0.02],[0,-0.1],[0.015,-0.02],[0.03,0.5]]}]}
+{"id":"limb","shape":"loft","material":"skin","sides":10,
+ "path":[[0,0,0],[0.1,0.5,0],[0,1,0.1]],
+ "sections":[{"radius":0.12},{"ellipse":[0.09,0.06],"rotate":15},{"radius":0.05}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `path`, `curve`, `steps`, `up` | as in `sweep`, with the same rotation-minimizing frames |
+| `sections` | 2–32 sections. Each has exactly one of `profile` (an extrude outline: points or an SVG path), `radius` (a circle) or `ellipse` (`[x, y]` radii), plus optional `at` (0–1 along the path, on every section or none; default evenly spaced), `rotate` (degrees) and `scale` (a number or `[x, y]`) |
+| `sides` | points around circles and ellipses (default 12) |
+| `interpolation` | `linear` or `smooth` (monotone cubic: no overshoot between sections) |
+| `divisions` | extra rings between sections (default 4 when smooth, 0 when linear). Path samples always add rings |
+| `caps` | `false` leaves the ends open (the part becomes `surface:"open"`) |
+
+Sections are matched so the loft never twists. When every section is a
+profile with the same number of points, or every section is a circle or
+ellipse, point k of one section meets point k of the next (`match:"points"`).
+Otherwise each loop starts where the +X ray from its center leaves it, is
+anchored at its +Y, -X and -Y crossings too, and is resampled at every
+section's points (`match:"length"`), keeping all corners. Write profiles
+counterclockwise with the first point where you want the seam. UVs run around
+the section and along the path in meters, as on a sweep. A loft can be a
+`solid` operand; its report then carries `operand`, such as `"operands.0"`.
+The report gives `sections`, `match`, `ringVertices`, `rings` and `triangles`.
+Errors: `LOFT`, `LOFT_SECTION`, `LOFT_LIMIT` (more than 512 points around or
+80,000 triangles), `SWEEP` (path frames).
+
 ## Knobs and revise
 
 Operator parameters are numeric fields like any other, so knobs bind them:
@@ -159,23 +249,31 @@ Operator parameters are numeric fields like any other, so knobs bind them:
 "knobs":{
  "rock-count":{"range":[4,40],"step":1,"bind":[{"part":"rocks","field":"scatter.count","round":true}]},
  "rope-twist":{"range":[0,2880],"step":90,"bind":[{"part":"rope","field":"twist"}]},
- "pillar-cuts":{"range":[1,8],"step":1,"bind":[{"part":"column","field":"fracture.cuts","round":true}]}}
+ "pillar-cuts":{"range":[1,8],"step":1,"bind":[{"part":"column","field":"fracture.cuts","round":true}]},
+ "tree-depth":{"range":[1,5],"step":1,"bind":[{"part":"tree","field":"grow.depth","round":true}]},
+ "beam":{"range":[0.8,1.2],"step":0.05,"bind":[{"part":"hull","field":"sections.1.scale"}]}}
 ```
+
+A bound field must already hold a number, so write `"scale":1` on a section
+you want a knob to drive.
 
 `revise` with `{"change":[{"knob":"rock-count","toward":"+"}]}` adds rocks
 until the triangle budget or the knob's range stops it, and names which one
 did, as in `rivets 25 exceeds the recipe's triangles budget 600 (612)`.
+With `tree-depth` and a triangle budget, the same request finds the tallest
+tree that fits.
 
-## Rules that hold for all four
+## Rules that hold for all six
 
 - Targets (`on`, `to`) and generated nodes live in the operator's own `parts`
   list or component. An operator inside a group or component use is placed
   with it, including mirror copies.
 - `item` and `source` take no `id` or transform: the operator sets them. Put
   fixed offsets inside a component and use it.
-- LOD `sides` caps apply to sweeps with `radius` and to operator items and
+- LOD `sides` caps apply to sweeps with `radius`, lofts, branches (their
+  `sides`, `minSides` and node `sides`), operator items, branch tip items and
   fracture sources.
-- Fracture pieces and scatter copies become ordinary parts in `report.parts`,
+- Fracture pieces, scatter copies and branch tip items become ordinary parts in `report.parts`,
   so `inspect --part` and engine naming see them by id. `patch` and LOD
   `drop` work on the recipe, so they take the operator node's id.
 
@@ -201,3 +299,27 @@ follow it. The planes run past the notch, so they also split the rest of the
 stone into pieces. And fracture drops face finishes (`surfaces`). Use
 operators to compose new props. Keep `ruinArch` when you need its masonry
 rules. See [MIGRATION.md](../MIGRATION.md).
+
+## Generator replacement: coral-growth as one branch
+
+`coralBranch(options)` (exported by the package) runs `coralGrowth` unchanged
+and rebuilds its sampled centerlines as one `branch` part: the same points,
+radii and sides, with linear limbs, and each fork splitting its parent's
+polyline where it starts. For the first recipe in
+[CORAL-GROWTH.md](CORAL-GROWTH.md) (seed 148):
+
+| | coral-growth | branch |
+|---|---|---|
+| parts | 6 capped tubes, overlapping at forks | 1 closed part: 36 nodes, 4 joints |
+| triangles | 480 | 556 |
+| volume | 0.0271979 m³ (union of the tubes) | 0.0280074 m³ (+2.98%) |
+| symmetric difference | | 6.36% of the coral volume |
+
+The result is not byte-identical. coral-growth emits separate tubes that pass
+into each other, with their own frames, and caps each end. branch welds the
+forks with hull joints that fill the crotch a little (most of the extra
+volume), and turns its rings with rotation-minimizing frames. Ridged profiles
+are not carried over: branch rings are round. Sprigs that start close
+together share one joint. Use `branch` for new trees and corals that must be
+one watertight mesh. Keep `coralGrowth` when you need its exact tubes, ridges
+or per-branch parts. See [MIGRATION.md](../MIGRATION.md).

@@ -5,9 +5,11 @@ import {prepareSkins,type Binding,type Skin} from './skin.js';
 import type {GpuInstance} from './instancing.js';
 import {clipsOf,type Clip} from './animation.js';
 import type {SolidKernel} from './solid.js';
-import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report,OperatorReport} from './types.js';
+import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report,OperatorReport,SolidOperand} from './types.js';
 import {sweepMesh,type SweepMesh} from './sweep.js';
-import {attach,fracture,indexFrames,measureAttach,mirrorRotation,operatorOf,scatter,type AttachRecord,type OperatorContext} from './operators.js';
+import {branchMesh,grownCount,branchNodeLimit,branchTriangleLimit} from './branch.js';
+import {loftMesh} from './loft.js';
+import {attach,branchTips,fracture,indexFrames,measureAttach,mirrorRotation,operatorOf,scatter,type AttachRecord,type OperatorContext} from './operators.js';
 import {GeometryError,bounds,cross,dot,minus,mul,plus,quat,rotate,times,triangles,unit,zero} from './geometry.js';
 export type Mesh={ positions:Float32Array; normals:Float32Array; colors?:Float32Array; uvs?:Float32Array; compactUV?:true; uvs2?:Float32Array; tangents?:Float32Array; jointIndices?:Uint8Array; jointWeights?:Float32Array; compactWeights?:true; smooth?:boolean; surface?:'open'; indices:Uint16Array|Uint32Array; material:number; name:string; topology?:FaceTopology; triangleMaterials?:Uint16Array };
 export type Mat={name:string;color:string;roughness:number;metallic:number;texture?:number;uvTile?:number;normal?:number;normalScale?:number;orm?:number;occlusionStrength?:number;emissive?:string;emissiveMap?:number;alphaMode?:'OPAQUE'|'MASK'|'BLEND';alphaCutoff?:number;opacity?:number;doubleSided?:boolean};
@@ -57,7 +59,8 @@ function surfaceRules(raw:unknown,path:string):Readonly<Record<string,FaceSurfac
  }
  return Object.fromEntries(Object.entries(out).sort(([a],[b])=>a<b?-1:a>b?1:0));
 }
-const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],sweep:['path','curve','steps','closed','profile','holes','radius','innerRadius','sides','twist','taper','caps','up','curveTolerance'],solid:['operation','operands'],mesh:['vertices','faces','faceOps','surface']};
+const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],sweep:['path','curve','steps','closed','profile','holes','radius','innerRadius','sides','twist','taper','caps','up','curveTolerance'],solid:['operation','operands'],mesh:['vertices','faces','faceOps','surface'],
+ branch:['nodes','grow','sides','minSides','curve','steps','tipCap','rootCap','maxTriangles'],loft:['path','curve','steps','up','sections','interpolation','divisions','sides','caps','curveTolerance']};
 function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth=0,tally={nodes:0}):Part{
  if(++tally.nodes>256)error('LIMIT',p,'A solid assembly can contain at most 256 operand nodes.');
  const f={id,material};
@@ -116,6 +119,8 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
   catch(e){return error('OUTLINE_PATH',at,`Part ${JSON.stringify(id)}: ${e instanceof Error?e.message:'Invalid outline path.'}`);}
  };
  if(x.shape==='sweep')return sweepShape(x,p,f,outlineLoop);
+ if(x.shape==='loft')return loftShape(x,p,f,outlineLoop);
+ if(x.shape==='branch')return branchShape(x,p,f);
  if(x.shape==='extrude'){
    const tolerance=x.curveTolerance===undefined?.002:num(x.curveTolerance,p+'.curveTolerance',.00001,100);
    const loop=outlineLoop(tolerance);
@@ -130,7 +135,7 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
   for(let j=1;j<profile.length;j++)if(profile[j][1]<profile[j-1][1]||(profile[j][0]===profile[j-1][0]&&profile[j][1]===profile[j-1][1]))error('PROFILE',p+'.profile.'+j,'List the profile from bottom to top with distinct points. Use a mesh for profiles that return to lower heights.');
   return {...f,shape:'lathe',profile,sides};
  }
- return error('SHAPE',p+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh.');
+ return error('SHAPE',p+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, loft, branch, solid, or mesh.');
 }
 function sweepShape(x:Record<string,unknown>,p:string,f:{id:string;material:string},outlineLoop:(tolerance:number)=>(v:unknown,at:string)=>V2[]):Part{
  const curve=x.curve===undefined?undefined:x.curve==='linear'||x.curve==='catmull-rom'||x.curve==='bezier'?x.curve:error('SWEEP',p+'.curve','Choose linear, catmull-rom (default) or bezier.');
@@ -167,6 +172,72 @@ function sweepShape(x:Record<string,unknown>,p:string,f:{id:string;material:stri
  return {...f,shape:'sweep',path,...(curve?{curve}:{}),...(steps!==undefined?{steps}:{}),...(closed!==undefined?{closed}:{}),...shape,
   ...(twist!==undefined?{twist}:{}),...(taper?{taper}:{}),...(caps!==undefined?{caps}:{}),...(up?{up}:{}),...(tolerance!==undefined?{curveTolerance:tolerance}:{})} as Part;
 }
+const choice=<T extends string>(v:unknown,p:string,options:readonly T[],code:string):T|undefined=>v===undefined?undefined:options.includes(v as T)?v as T:error(code,p,'Choose '+options.join(' or ')+'.');
+function loftShape(x:Record<string,unknown>,p:string,f:{id:string;material:string},outlineLoop:(tolerance:number)=>(v:unknown,at:string)=>V2[]):Part{
+ const curve=choice(x.curve,p+'.curve',['linear','catmull-rom','bezier'] as const,'LOFT');
+ const path=arr(x.path,p+'.path',2,256).map((q,i)=>vec(q,p+'.path.'+i));
+ const steps=x.steps===undefined?undefined:int(x.steps,p+'.steps',1,64);
+ const up=x.up===undefined?undefined:vec(x.up,p+'.up');
+ if(up&&Math.hypot(...up)<1e-9)error('LOFT',p+'.up','Use a nonzero up direction.');
+ const interpolation=choice(x.interpolation,p+'.interpolation',['linear','smooth'] as const,'LOFT');
+ const divisions=x.divisions===undefined?undefined:int(x.divisions,p+'.divisions',0,32);
+ const sides=x.sides===undefined?undefined:int(x.sides,p+'.sides',3,128);
+ if(x.caps!==undefined&&typeof x.caps!=='boolean')error('BOOLEAN',p+'.caps','Expected true or false.');
+ const tolerance=x.curveTolerance===undefined?undefined:num(x.curveTolerance,p+'.curveTolerance',.00001,100);
+ const loop=outlineLoop(tolerance??.002);
+ const sections=arr(x.sections,p+'.sections',2,32).map((v,i)=>{
+  const q=p+'.sections.'+i,o=obj(v,q);keys(o,['at','profile','radius','ellipse','rotate','scale'],q);
+  const kinds=['profile','radius','ellipse'].filter(k=>o[k]!==undefined);
+  if(kinds.length!==1)error('LOFT_SECTION',q,'Give exactly one of profile (an extrude outline), radius (a circle) or ellipse ([x, y] radii).');
+  const at=o.at===undefined?undefined:num(o.at,q+'.at',0,1);
+  const scale=o.scale===undefined?undefined:typeof o.scale==='number'?num(o.scale,q+'.scale',.001,1000):xy(o.scale,q+'.scale',.001);
+  if(Array.isArray(scale)&&scale[1]<.001)error('NUMBER',q+'.scale.1','Expected a finite number from 0.001 to 10000.');
+  return {...(at!==undefined?{at}:{}),
+   ...(o.profile!==undefined?{profile:loop(o.profile,q+'.profile')}:o.radius!==undefined?{radius:positive(o.radius,q+'.radius')}:{ellipse:[positive((arr(o.ellipse,q+'.ellipse',2,2))[0],q+'.ellipse.0'),positive((o.ellipse as unknown[])[1],q+'.ellipse.1')] as V2}),
+   ...(o.rotate!==undefined?{rotate:num(o.rotate,q+'.rotate',-3600,3600)}:{}),...(scale!==undefined?{scale}:{})};
+ });
+ if(sections.some(q=>q.at!==undefined)&&sections.some(q=>q.at===undefined))error('LOFT_SECTION',p+'.sections','Give at on every section or on none (then they are evenly spaced).');
+ return {...f,shape:'loft',path,...(curve?{curve}:{}),...(steps!==undefined?{steps}:{}),...(up?{up}:{}),sections,...(interpolation?{interpolation}:{}),
+  ...(divisions!==undefined?{divisions}:{}),...(sides!==undefined?{sides}:{}),...(x.caps!==undefined?{caps:x.caps as boolean}:{}),...(tolerance!==undefined?{curveTolerance:tolerance}:{})} as Part;
+}
+function branchShape(x:Record<string,unknown>,p:string,f:{id:string;material:string}):Part{
+ if((x.nodes===undefined)===(x.grow===undefined))error('BRANCH',p+(x.nodes===undefined?'':'.grow'),x.nodes===undefined?'Give nodes (an explicit graph of points and radii) or grow (seeded growth such as {"depth":3,"splits":2}).':'Give nodes (an explicit graph) or grow (seeded growth), not both.');
+ const flag=(v:unknown,q:string)=>v===undefined?undefined:typeof v==='boolean'?v:error('BOOLEAN',q,'Expected true or false.');
+ let shape:Record<string,unknown>;
+ if(x.nodes!==undefined){
+  const ids=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+  const nodes=arr(x.nodes,p+'.nodes',2,branchNodeLimit).map((v,i)=>{
+   const q=p+'.nodes.'+i,o=obj(v,q);keys(o,['id','parent','at','radius','base','via','sides'],q);
+   if(o.id!==undefined&&(typeof o.id!=='string'||!ids.test(o.id)))error('BRANCH_NODES',q+'.id','Use a node id of letters, digits, dots, dashes or underscores.');
+   const parent=o.parent===undefined?undefined:typeof o.parent==='number'?int(o.parent,q+'.parent',0,branchNodeLimit):typeof o.parent==='string'?o.parent:error('BRANCH_NODES',q+'.parent','Name an earlier node by id or index.');
+   return {...(o.id!==undefined?{id:o.id as string}:{}),...(parent!==undefined?{parent}:{}),at:vec(o.at,q+'.at'),radius:num(o.radius,q+'.radius',.0005,1000),
+    ...(o.base!==undefined?{base:num(o.base,q+'.base',.0005,1000)}:{}),...(o.via!==undefined?{via:arr(o.via,q+'.via',0,8).map((w,j)=>vec(w,q+'.via.'+j))}:{}),
+    ...(o.sides!==undefined?{sides:int(o.sides,q+'.sides',3,48)}:{})};
+  });
+  if(nodes[0].parent!==undefined)error('BRANCH_NODES',p+'.nodes.0.parent','The first node is a root: remove its parent.');
+  shape={nodes};
+ }else{
+  const g=obj(x.grow,p+'.grow'),q=p+'.grow';
+  keys(g,['depth','splits','angle','length','radius','lengthFalloff','radiusFalloff','seed','gravity','gnarl','spin','leader','direction'],q);
+  const depth=int(g.depth,q+'.depth',0,8),splits=g.splits===undefined?2:int(g.splits,q+'.splits',1,4);
+  const made=grownCount(depth,splits);
+  if(made>branchNodeLimit)error('BRANCH_LIMIT',q+'.depth',`depth ${depth} with ${splits} splits grows ${made} nodes; the limit is ${branchNodeLimit}. Lower depth or splits.`);
+  const opt=(k:string,min:number,max:number)=>g[k]===undefined?{}:{[k]:num(g[k],q+'.'+k,min,max)};
+  const direction=g.direction===undefined?undefined:vec(g.direction,q+'.direction');
+  if(direction&&Math.hypot(...direction)<1e-9)error('BRANCH_GROW',q+'.direction','Use a nonzero direction.');
+  const leader=flag(g.leader,q+'.leader');
+  shape={grow:{depth,...(g.splits!==undefined?{splits}:{}),...opt('angle',0,120),...opt('length',.001,1000),...opt('radius',.0005,1000),...opt('lengthFalloff',.2,1.5),...opt('radiusFalloff',.2,1),
+   ...(g.seed!==undefined?{seed:int(g.seed,q+'.seed',0,4294967295)}:{}),...opt('gravity',-1,1),...opt('gnarl',0,1),...opt('spin',-360,360),...(leader!==undefined?{leader}:{}),...(direction?{direction}:{})}};
+ }
+ const sides=x.sides===undefined?undefined:int(x.sides,p+'.sides',3,48),minSides=x.minSides===undefined?undefined:int(x.minSides,p+'.minSides',3,48);
+ if(minSides!==undefined&&minSides>(sides??8))error('BRANCH',p+'.minSides',`minSides ${minSides} is above sides ${sides??8}.`);
+ const curve=choice(x.curve,p+'.curve',['linear','catmull-rom'] as const,'BRANCH');
+ const steps=x.steps===undefined?undefined:int(x.steps,p+'.steps',1,16);
+ const tipCap=choice(x.tipCap,p+'.tipCap',['round','flat'] as const,'BRANCH'),rootCap=choice(x.rootCap,p+'.rootCap',['round','flat'] as const,'BRANCH');
+ const maxTriangles=x.maxTriangles===undefined?undefined:int(x.maxTriangles,p+'.maxTriangles',1,branchTriangleLimit);
+ return {...f,shape:'branch',...shape,...(sides!==undefined?{sides}:{}),...(minSides!==undefined?{minSides}:{}),...(curve?{curve}:{}),...(steps!==undefined?{steps}:{}),
+  ...(tipCap?{tipCap}:{}),...(rootCap?{rootCap}:{}),...(maxTriangles!==undefined?{maxTriangles}:{})} as Part;
+}
 const positions=(mesh:Mesh):V3[]=>{const a:V3[]=[];for(let i=0;i<mesh.positions.length;i+=3)a.push([mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]]);return a};
 const detUV=([a,b,c]:readonly V2[]) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
 export function tangentData(pos:number[],uv:number[],norm:number[],idx:number[]):Float32Array{
@@ -195,6 +266,7 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
    const q=buildEditable(p);topology=q.topology;frames=q.frames;
    faces=p.shape==='box'&&!p.faceOps?.length?triangles(p,kernel):q.triangles;
   }else if(p.shape==='sweep'){native=sweepMesh(p);faces=native.faces;}
+  else if(p.shape==='loft'){native=loftMesh(p);faces=native.faces;}
   else faces=triangles(p,kernel);
  }catch(e){
   const field=e instanceof GeometryError?e.field:'outline',message=e instanceof Error?e.message:'Invalid geometry.';
@@ -261,7 +333,7 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
      const value=(i:number)=>style.uvTile!==undefined?q[i]/style.uvTile:(q[i]-bnd!.min[i])/(bnd!.size[i]||1);
      return [mode==='auto'&&nn[dominant]<0?1-value(u):value(u),1-value(vv)];
    };
-   // Sweeps carry their own UVs: around the profile and along the path, in meters.
+   // Sweeps and lofts carry their own UVs: around the profile and along the path, in meters.
    const sweepUV=():V2[]=>{
      const w=native!.uv[f],order=[w[0],w[flip?2:1],w[flip?1:2]],tile=style.uvTile;
      if(native!.cap[f])return order.map(([x,y]):V2=>tile!==undefined?[x/tile,y/tile]:[(x-native!.profileMin[0])/(native!.profileSize[0]||1),1-(y-native!.profileMin[1])/(native!.profileSize[1]||1)]);
@@ -357,12 +429,12 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
  };
  const bindings:Binding[]=[];
  // Operators expand while walking. Generated nodes carry exact rotations here instead of Euler degrees.
- const presetRotation=new WeakMap<object,Q>(),operatorReports:OperatorReport[]=[],operatorWarnings=new Map<string,Diagnostic>(),attachRecords:AttachRecord[]=[],instanceSigns=new Map<string,V3>();
+ const presetRotation=new WeakMap<object,Q>(),fracturePieces=new WeakSet<object>(),operatorReports:OperatorReport[]=[],operatorWarnings=new Map<string,Diagnostic>(),attachRecords:AttachRecord[]=[],instanceSigns=new Map<string,V3>();
  let opContext:OperatorContext|undefined;
  const operators=()=>opContext??=({fail:error,kernel,components:components as Record<string,unknown>,shapeKeys:table,
   frames:indexFrames(r.parts,components as Record<string,unknown>),
   parse:(raw,path,id)=>{
-   if(typeof raw.shape!=='string'||!Object.hasOwn(table,raw.shape))error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh.');
+   if(typeof raw.shape!=='string'||!Object.hasOwn(table,raw.shape))error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, loft, branch, solid, or mesh.');
    return shape(raw,path,id,txt(raw.material,path+'.material'));
   }});
  let count=0, shift:V3=zero;
@@ -417,7 +489,7 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
       operatorReports.push({...s.report,id});if(s.warning)warn(s.warning);placed=s.copies;
      }else{
       const s=fracture(x.fracture,where,x,operators());
-      operatorReports.push({...s.report,id,pieces:s.report.pieces.map(q=>({...q,id:prefix+q.id+suffix}))});placed=[...s.pieces,...s.colliders.map(node=>({node,rotation:[0,0,0,1] as Q}))];
+      operatorReports.push({...s.report,id,pieces:s.report.pieces.map(q=>({...q,id:prefix+q.id+suffix}))});placed=[...s.pieces,...s.colliders.map(node=>({node,rotation:[0,0,0,1] as Q}))];for(const q of s.pieces)fracturePieces.add(q.node);
      }
      n.extras={meshmint:{operator:op}};
      n.children=placed.map(c=>{presetRotation.set(c.node,c.rotation);return walk(c.node,where+(op==='scatter'?'.item':c.node.collider?'':'.source'),world,depth+1,sign,suffix,prefix,stack);});
@@ -467,8 +539,8 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
      }
      return nodeId;
    }
-   const kind=typeof x.shape==='string'&&Object.hasOwn(table,x.shape)?x.shape:error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh; or make a group, use, socket, collider, scatter, fracture or attach node.');
-   keys(x,[...common,'shape','material','shade','crease','uv','skin','surfaces',...table[kind]],path);
+   const kind=typeof x.shape==='string'&&Object.hasOwn(table,x.shape)?x.shape:error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, loft, branch, solid, or mesh; or make a group, use, socket, collider, scatter, fracture or attach node.');
+   keys(x,[...common,'shape','material','shade','crease','uv','skin','surfaces',...table[kind],...(kind==='branch'?['tips']:[])],path);
    const shade=x.shade===undefined||x.shade==='flat'?'flat':x.shade==='smooth'?'smooth':error('SHADE',path+'.shade','Choose flat or smooth.');
    if(x.crease!==undefined&&shade!=='smooth')error('SHADE',path+'.crease','Set shade to smooth before choosing a crease angle.');
    const crease=x.crease===undefined?undefined:num(x.crease,path+'.crease',0,180);
@@ -481,6 +553,25 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    n.mesh=mesh;count+=meshes[mesh].indices.length/3;
    if(count>200000)error('LIMIT',path,'More than 200,000 expanded triangles. Reduce sides or split the asset.');
    const instance={id,mesh,world};instances.push(instance);if(sign.some(v=>v<0))instanceSigns.set(id,sign);
+   if(p.shape==='branch'){
+     // Branch and loft report what they built; a branch may also place items at its tips.
+     const b=branchMesh(p),stats={id,kind:'branch' as const,...b.stats};
+     if(x.tips!==undefined){
+       const t=branchTips(x.tips,path+'.tips',x,b.tips,operators());
+       operatorReports.push({...stats,placed:t.copies.length});
+       n.children=t.copies.map(c=>{presetRotation.set(c.node,c.rotation);return walk(c.node,path+'.tips.item',world,depth+1,sign,suffix,prefix,stack);});
+     }else operatorReports.push(stats);
+   }else if(p.shape==='loft')operatorReports.push({id,kind:'loft',...loftMesh(p).stats});
+   else if(p.shape==='solid'&&!fracturePieces.has(x)){
+    // Lofts and branches cut or joined by an authored solid report under its id, with the operand path.
+    // A fracture piece is an intersection with its source, which the fracture report already covers.
+    const nested=(o:SolidOperand,at:string):void=>{
+     if(o.shape==='loft')operatorReports.push({id,operand:at,kind:'loft',...loftMesh(o).stats});
+     else if(o.shape==='branch')operatorReports.push({id,operand:at,kind:'branch',...branchMesh(o).stats});
+     else if(o.shape==='solid')o.operands.forEach((q,i)=>nested(q,at+'.operands.'+i));
+    };
+    p.operands.forEach((q,i)=>nested(q,'operands.'+i));
+   }
    if(x.skin!==undefined)bindings.push({node:nodeId,instance,value:x.skin,path:path+'.skin',...(p.shape==='mesh'&&!p.faceOps?.length?{authoredVertices:p.vertices}:{})});
    return nodeId;
  };

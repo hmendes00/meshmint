@@ -1,0 +1,24 @@
+{
+ "name":"Old stump with roots",
+ "ground":true,
+ "palette":{"bark":{"color":"#5e4330","roughness":0.9},"heart":{"color":"#c9a26b","roughness":0.8},"ring":{"color":"#a77d4c","roughness":0.8},"moss":{"color":"#6f9a3e","roughness":1}},
+ "budget":{"triangles":3000},
+ "parts":[
+  {"id":"stump","shape":"branch","material":"bark","shade":"smooth","crease":70,"sides":10,"minSides":5,"curve":"catmull-rom","steps":3,"rootCap":"flat","tipCap":"round",
+   "nodes":[
+    {"id":"top","at":[0,0.62,0],"radius":0.26},
+    {"id":"base","parent":"top","at":[0,0.18,0],"radius":0.31},
+    {"id":"r1","parent":"base","at":[0.5,0.03,0.06],"radius":0.07,"base":0.16,"via":[[0.3,0.1,0.03]]},
+    {"id":"r1a","parent":"r1","at":[0.86,-0.02,0.2],"radius":0.03},
+    {"id":"r1b","parent":"r1","at":[0.74,-0.02,-0.26],"radius":0.025},
+    {"id":"r2","parent":"base","at":[0.08,-0.02,0.72],"radius":0.035,"base":0.15,"via":[[0.05,0.1,0.32],[0.1,0.04,0.54]]},
+    {"id":"r3","parent":"base","at":[-0.66,-0.02,0.36],"radius":0.035,"base":0.15,"via":[[-0.3,0.1,0.14],[-0.5,0.04,0.28]]},
+    {"id":"r4","parent":"base","at":[-0.46,-0.02,-0.56],"radius":0.035,"base":0.15,"via":[[-0.22,0.1,-0.24],[-0.36,0.04,-0.42]]},
+    {"id":"r5","parent":"base","at":[0.3,-0.02,-0.62],"radius":0.03,"base":0.13,"via":[[0.14,0.1,-0.28],[0.24,0.04,-0.46]]}
+   ]},
+  {"id":"cut","shape":"cylinder","radius":0.24,"height":0.02,"sides":14,"material":"heart","at":[0,0.625,0]},
+  {"id":"growth-ring","shape":"cylinder","radius":0.17,"height":0.024,"sides":14,"material":"ring","at":[0,0.627,0]},
+  {"id":"heart","shape":"cylinder","radius":0.12,"height":0.028,"sides":12,"material":"heart","at":[0,0.629,0]},
+  {"id":"moss","shape":"sphere","radius":0.14,"sides":8,"rings":5,"material":"moss","at":[-0.24,0.2,0.18],"scale":[1,0.45,1]}
+ ]
+}

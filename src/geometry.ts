@@ -2,6 +2,8 @@ import {outlinePath,outlineVertexLimit} from './outline-path.js';
 import {buildEditable} from './editing.js';
 import earcut from './vendor/earcut.js';
 import {sweepMesh} from './sweep.js';
+import {branchMesh} from './branch.js';
+import {loftMesh} from './loft.js';
 import type {SolidKernel} from './solid.js';
 import type {Shape, V2, V3, Q, Bounds} from './types.js';
 export type Triangle = readonly [V3,V3,V3];
@@ -256,6 +258,8 @@ function tube(shape:Extract<Shape,{shape:'tube'}>):Triangle[]{
 export function triangles(s:Shape,kernel?:SolidKernel):Triangle[]{
  if(s.shape==='tube')return tube(s);
  if(s.shape==='sweep')return sweepMesh(s).faces;
+ if(s.shape==='branch')return branchMesh(s).faces;
+ if(s.shape==='loft')return loftMesh(s).faces;
  if(s.shape==='mesh'||(s.shape==='box'&&s.faceOps?.length))return buildEditable(s).triangles;
  if(s.shape==='solid'){
    if(!kernel)throw new GeometryError('operation','Solid modeling needs buildAsync() or a kernel from initSolidKernel().');

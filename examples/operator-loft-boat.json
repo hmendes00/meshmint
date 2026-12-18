@@ -1,0 +1,17 @@
+{
+ "name":"Rowboat",
+ "ground":true,
+ "palette":{"hull":{"color":"#3f6f8f","roughness":0.7},"wood":{"color":"#b78553","roughness":0.85},"trim":{"color":"#e8dcc0","roughness":0.7},"oar":{"color":"#c49a63","roughness":0.85},"seat":{"color":"#8a5d36","roughness":0.85}},
+ "budget":{"triangles":4000},
+ "parts":[
+  {"id":"hull","shape":"solid","material":"hull","operation":"subtract","at":[0,0.3,0],"operands":[{"shape":"loft","path":[[0,0,-1.1],[0,0,1.1]],"curve":"linear","interpolation":"smooth","divisions":5,"sections":[{"at":0,"profile":[[-0.42,0.34],[-0.4,0.05],[-0.3,-0.16],[0,-0.22],[0.3,-0.16],[0.4,0.05],[0.42,0.34]]},{"at":0.45,"profile":[[-0.55,0.3],[-0.52,0],[-0.36,-0.24],[0,-0.3],[0.36,-0.24],[0.52,0],[0.55,0.3]],"scale":1},{"at":0.85,"profile":[[-0.32,0.38],[-0.28,0.05],[-0.14,-0.2],[0,-0.27],[0.14,-0.2],[0.28,0.05],[0.32,0.38]]},{"at":1,"profile":[[-0.03,0.5],[-0.025,0.2],[-0.015,-0.02],[0,-0.1],[0.015,-0.02],[0.025,0.2],[0.03,0.5]]}]},{"shape":"loft","path":[[0,0.06,-1.04],[0,0.06,0.9]],"curve":"linear","interpolation":"smooth","divisions":5,"sections":[{"at":0,"profile":[[-0.38,0.5],[-0.36,0.05],[-0.27,-0.13],[0,-0.19],[0.27,-0.13],[0.36,0.05],[0.38,0.5]]},{"at":0.5,"profile":[[-0.5,0.5],[-0.47,0],[-0.32,-0.21],[0,-0.27],[0.32,-0.21],[0.47,0],[0.5,0.5]],"scale":1},{"at":0.88,"profile":[[-0.26,0.5],[-0.23,0.05],[-0.11,-0.17],[0,-0.23],[0.11,-0.17],[0.23,0.05],[0.26,0.5]]},{"at":1,"profile":[[-0.06,0.5],[-0.05,0.2],[-0.03,0],[0,-0.06],[0.03,0],[0.05,0.2],[0.06,0.5]]}]}],"shade":"smooth","crease":40},
+  {"id":"seat-mid","shape":"box","size":[1.0,0.035,0.2],"material":"seat","at":[0,0.5,0.0]},
+  {"id":"seat-stern","shape":"box","size":[0.76,0.035,0.18],"material":"seat","at":[0,0.52,-0.78]},
+  {"id":"oar-left","at":[-0.5,0.64,-0.05],"rotate":[0,-58,6],"parts":[{"id":"oar-left-shaft","shape":"cylinder","radius":0.018,"height":1.3,"sides":6,"material":"oar","rotate":[0,0,90],"at":[-0.25,0,0]},{"id":"oar-left-blade","shape":"box","size":[0.34,0.02,0.11],"bevel":0.008,"material":"oar","at":[-0.98,0,0]}]},
+  {"id":"oar-right","at":[0.5,0.64,-0.05],"rotate":[0,58,-6],"parts":[{"id":"oar-right-shaft","shape":"cylinder","radius":0.018,"height":1.3,"sides":6,"material":"oar","rotate":[0,0,90],"at":[0.25,0,0]},{"id":"oar-right-blade","shape":"box","size":[0.34,0.02,0.11],"bevel":0.008,"material":"oar","at":[0.98,0,0]}]}
+ ],
+ "knobs":{
+  "beam":{"range":[0.8,1.2],"step":0.05,"description":"Midship width and depth: scales the widest hull section and its hollow.","bind":[{"part":"hull","field":"operands.0.sections.1.scale"},{"part":"hull","field":"operands.1.sections.1.scale"}]},
+  "oar-swing":{"range":[20,80],"step":1,"bind":[{"part":"oar-right","field":"rotate.1"},{"part":"oar-left","field":"rotate.1","scale":-1}]}
+ }
+}

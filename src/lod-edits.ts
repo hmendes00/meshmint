@@ -5,7 +5,7 @@ import type {Recipe} from './types.js';
 export type LODEdits={
  /** Part or group IDs to remove; `*` matches any run of characters. Sockets and colliders cannot be dropped. */
  drop?:readonly string[];
- /** Cap on radial `sides` for cylinder, sphere, lathe, tube and round sweep parts (sphere `rings` scale with it), including scatter and attach items and fracture sources. */
+ /** Cap on radial `sides` for cylinder, sphere, lathe, tube, round sweep, loft and branch parts (sphere `rings` scale with it), including scatter, attach and branch tip items and fracture sources. */
  sides?:number;
  /** false removes `bevel` from boxes and extrusions. */
  bevel?:false;
@@ -34,7 +34,16 @@ export function applyLODEdits(recipe:Recipe,edits:LODEdits,path:string){
   }
   const q:Part={...p};
   const reside=(x:Part,id:string)=>{
-   if(edits.sides===undefined||!(radial.has(x.shape as string)||x.shape==='sweep'&&x.radius!==undefined))return x;
+   if(edits.sides!==undefined&&x.shape==='branch'){
+    // Branch limbs cap at sides; explicit per-node sides cap too.
+    const cap=edits.sides,nodes=x.nodes as Part[]|undefined,over=((x.sides as number|undefined)??8)>cap||((x.minSides as number|undefined)??0)>cap||nodes?.some(n=>((n.sides as number|undefined)??0)>cap);
+    if(!over)return x;
+    const y:Part={...x,sides:Math.min((x.sides as number|undefined)??8,cap)};
+    if(x.minSides!==undefined)y.minSides=Math.min(x.minSides as number,cap);
+    if(nodes)y.nodes=nodes.map(n=>n.sides!==undefined&&(n.sides as number)>cap?{...n,sides:cap}:n);
+    resided.push(id);return y;
+   }
+   if(edits.sides===undefined||!(radial.has(x.shape as string)||x.shape==='sweep'&&x.radius!==undefined||x.shape==='loft'))return x;
    const sides=(x.sides as number|undefined)??12;
    if(sides<=edits.sides)return x;
    const y:Part={...x,sides:edits.sides};
@@ -43,7 +52,7 @@ export function applyLODEdits(recipe:Recipe,edits:LODEdits,path:string){
   };
   Object.assign(q,reside(q,q.id??'?'));
   // Operator items are parts too: cap them the same way.
-  for(const [op,key] of [['scatter','item'],['attach','item'],['fracture','source']] as const){
+  for(const [op,key] of [['scatter','item'],['attach','item'],['fracture','source'],['tips','item']] as const){
    const o=q[op] as Record<string,unknown>|undefined,x=o?.[key] as Part|undefined;
    if(x&&typeof x==='object'&&typeof x.shape==='string'){const y=reside(x,(q.id??'?')+'.'+key);if(y!==x)q[op]={...o,[key]:y};}
   }

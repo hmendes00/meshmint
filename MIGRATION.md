@@ -4,6 +4,70 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Composable operators, stage 2: `branch` and `loft`. See examples/OPERATORS.md.
+
+### New recipe nodes (additive)
+- Part shape `branch`: `nodes` (`id`, `parent`, `at`, `radius`, `base`,
+  `via`, `sides`) or `grow` (`depth`, `splits`, `angle`, `length`, `radius`,
+  `lengthFalloff`, `radiusFalloff`, `seed`, `gravity`, `gnarl`, `spin`,
+  `leader`, `direction`), plus `sides`, `minSides`, `curve`, `steps`,
+  `tipCap`, `rootCap`, `maxTriangles` and `tips` (items at the free ends).
+  It builds one closed, 2-manifold mesh with convex-hull fork joints.
+- Part shape `loft`: `path`, `curve`, `steps`, `up`, `sections` (each one of
+  `profile`, `radius` or `ellipse`, with `at`, `rotate`, `scale`),
+  `interpolation`, `divisions`, `sides`, `caps`, `curveTolerance`.
+- Both are also `solid` operands and scatter, attach and fracture items. The
+  schema change is additive: every recipe that validated before still
+  validates. `$defs.item` accepts the two new shapes.
+- Recipes that use neither build byte-identical GLBs and reports to 0.89.0
+  (all examples and recipes.mjs entries checked, plain, with instancing, and
+  with the Godot and Unreal presets).
+- New export `coralBranch(options)`: coralGrowth's tree as one branch part.
+
+### Report and output fields (additive)
+- `report.operators` gains `{kind:'branch', nodes, segments, joints, tips,
+  maxDepth, triangles, placed?}` and `{kind:'loft', sections, match
+  ('points' or 'length'), ringVertices, rings, triangles}`. A branch or loft
+  used as a `solid` operand reports under the solid's id with `operand`
+  (such as `"operands.0"`).
+- Branch tip items appear in `report.parts` as `<id>.tip-N` (or
+  `<id>.tip-N/<part>` for a component).
+
+### Error and warning codes
+- New errors: `BRANCH`, `BRANCH_NODES`, `BRANCH_GROW`, `BRANCH_JOINT`,
+  `BRANCH_LIMIT`, `BRANCH_TIPS`; `LOFT`, `LOFT_SECTION`, `LOFT_LIMIT`. Loft
+  path frames use `SWEEP`.
+- The `SHAPE` error message now lists `loft` and `branch`.
+
+### Other changes
+- A LOD level's `sides` cap now also applies to lofts and branches (their
+  `sides`, `minSides` and node `sides`) and to branch tip items.
+- MCP `docs`: schema entries `branch` and `loft`; the `operators` topic
+  covers them.
+
+### Generator replacement: coral-growth as one branch
+`coralGrowth` output is unchanged. `coralBranch` rebuilds the first recipe in
+examples/CORAL-GROWTH.md (seed 148) from the same samples, radii and sides as
+one branch part with 36 nodes and 4 joints. It is not byte-identical:
+
+| | coral-growth | branch |
+|---|---|---|
+| parts | 6 closed tubes, overlapping at forks | 1 closed part |
+| triangles | 480 | 556 |
+| volume | 0.0271979 m³ (union of the tubes) | 0.0280074 m³ (+2.98%) |
+| symmetric difference | | 6.36% of the coral volume |
+
+Why they differ: coral-growth emits one capped tube per branch, and the tubes
+pass into each other at forks. branch welds each fork into one hull joint,
+which fills the crotch slightly (most of the extra volume and triangles).
+branch turns its rings with rotation-minimizing frames, so ring vertices sit
+at other angles. Ridges (`ridges`) are not carried over, because branch rings
+are round. The three sprigs that start close together share one joint. The
+test suite pins these figures. Keep `coralGrowth` when you need its exact
+tubes, ridges or per-branch parts.
+
 ## 0.89.0
 
 Composable operators, stage 1: `sweep`, `scatter`, `fracture` and `attach`. See examples/OPERATORS.md.

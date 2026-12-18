@@ -17,6 +17,8 @@ Look at the asset after every edit: `node cli.mjs preview recipe.json look-1` wr
 | `lathe` | bottom-to-top `profile` as [radius,Y], `sides` |
 | `tube` | `path`, `radius`, optional `innerRadius`, `sides`, `steps` |
 | `sweep` | `path` with `curve`, plus an extrude-format `profile` (or `radius`); optional `twist`, `taper`, `closed`, `caps` |
+| `loft` | `path` plus 2–32 `sections` (each a `profile`, `radius` or `ellipse`, with optional `at`, `rotate`, `scale`); optional `interpolation`, `sides`, `caps` |
+| `branch` | `nodes` (points with `radius` and `parent`) or seeded `grow`; optional `sides`, `tipCap`, `rootCap`, `tips` |
 | `solid` | `operation` of union, subtract or intersection, plus `operands` |
 | `mesh` | `vertices` and named `faces` for authored topology; `surface:"open"` for cards and foliage |
 | Group (no shape field) | `id`, `parts`, optional `pivot` and `mirror` |
@@ -39,16 +41,18 @@ Authored `mesh` parts are closed by default: every edge joins two faces with opp
   "faces":[{"id":"card","vertices":[0,1,2,3]}]}]}
 ```
 
-## Operators: sweep, scatter, fracture, attach
+## Operators: sweep, scatter, fracture, attach, branch, loft
 
-Four general nodes compose detail that would otherwise need a generator. All are deterministic, report what they did in `report.operators`, and work with knobs, `revise`, `preview`, `lod` and `--engine`. See the [operators guide](../examples/OPERATORS.md) and its five examples.
+Six general nodes compose detail that would otherwise need a generator. All are deterministic, report what they did in `report.operators`, and work with knobs, `revise`, `preview`, `lod` and `--engine`. See the [operators guide](../examples/OPERATORS.md) and its nine examples.
 
 - `sweep` (a shape) runs a profile along a path: ropes, rails, hoops, pipes. Frames never flip, and `closed:true` makes a seamless loop.
 - `{"id":"rivets","scatter":{"on":"lid","item":{...},"count":12,"spacing":0.1,"seed":3}}` places seeded copies on a part's surface or in a `region`, with Poisson-disk `spacing`, random `yaw`/`scale`/`tilt` and a `mask`. It warns `SCATTER_SHORT` when fewer fit, and instances with `--instancing`.
 - `{"id":"pillar","fracture":{"source":{...},"cuts":4,"seed":2,"gap":0.01,"remove":{"above":1.2}}}` cuts a closed part into solid pieces `pillar.piece-N`, with optional `colliders`.
 - `{"id":"eye","attach":{"to":"head","direction":[0,0,1],"item":{...},"embed":0.02}}` seats one item on a named `face` or where a ray meets the surface. It reports the contact gap and warns `ATTACH_DETACHED` or `ATTACH_INTERPENETRATING`.
+- `{"id":"tree","shape":"branch","grow":{"depth":3,"splits":2,"seed":4},"tips":{"item":{"use":"crown"}}}` turns a graph of radii into one watertight mesh with smooth fork joints: trees, roots, pipes, coral. Give explicit `nodes` (`at`, `radius`, `parent`, optional `via`) or seeded `grow`; raising `grow.depth` keeps the existing limbs. `tips` places items at the free ends. It refuses joints it cannot weld with `BRANCH_JOINT`.
+- `{"id":"hull","shape":"loft","path":[[0,0,-1],[0,0,1]],"sections":[{"radius":0.1},{"ellipse":[0.4,0.2],"scale":1},{"radius":0.1}]}` blends sections along a path without twisting: hulls, limbs, bottles. Sections can be extrude profiles, circles or ellipses, each with `at`, `rotate` and `scale`; `interpolation:"smooth"` eases between them.
 
-An `item` or `source` is one part without `id` or transform, or `{"use":"component"}`; targets live in the operator's own `parts` list or component.
+An `item` (also a branch `tips` item) or `source` is one part without `id` or transform, or `{"use":"component"}`; targets live in the operator's own `parts` list or component. Knobs bind operator numbers such as `grow.depth` or `sections.1.scale`.
 
 ## Materials, budgets, and component kits
 

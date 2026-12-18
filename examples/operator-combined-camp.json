@@ -1,0 +1,37 @@
+{
+ "name":"Lakeside camp",
+ "ground":true,
+ "budget":{"triangles":14000,"materials":10,"maxSize":[3.4,2.6,3.6]},
+ "palette":{
+  "grass":{"color":"#7f9a4c","roughness":1},
+  "bark":{"color":"#6a4a32","roughness":0.9},
+  "leaf":{"color":"#5c9c3e","roughness":0.9},
+  "leaf-dark":{"color":"#3d7a34","roughness":0.9},
+  "canoe":{"color":"#c0532f","roughness":0.6},
+  "inside":{"color":"#b98a5a","roughness":0.8},
+  "post":{"color":"#7a5235","roughness":0.9},
+  "rope":{"color":"#d6bd88","roughness":0.95},
+  "stone":{"color":"#9b978e","roughness":0.9},
+  "iron":{"color":"#4f565e","roughness":0.5,"metallic":0.6},
+  "glow":{"color":"#ffd27a","emissive":"#ffb347"}
+ },
+ "components":{
+  "crown":[{"id":"puff","shape":"sphere","radius":0.3,"sides":7,"rings":5,"material":"leaf","scale":[1,0.8,1]},{"id":"under","shape":"sphere","radius":0.22,"sides":6,"rings":4,"material":"leaf-dark","at":[0.1,-0.12,0.05],"scale":[1,0.75,1]}],
+  "stone":[{"id":"body","shape":"sphere","radius":0.07,"sides":6,"rings":4,"material":"stone","scale":[1.3,0.7,1]}],
+  "lantern":[{"id":"base","shape":"cylinder","radius":0.06,"height":0.02,"sides":8,"material":"iron","at":[0,0.01,0]},{"id":"light","shape":"cylinder","radius":0.045,"height":0.1,"sides":8,"material":"glow","at":[0,0.07,0]},{"id":"cap","shape":"cylinder","radius":0.065,"topRadius":0.015,"height":0.06,"sides":8,"material":"iron","at":[0,0.15,0]}]
+ },
+ "parts":[
+  {"id":"ground","shape":"cylinder","radius":1.6,"height":0.08,"sides":24,"material":"grass","at":[0,0.04,0]},
+  {"id":"tree","shape":"branch","material":"bark","shade":"smooth","crease":75,"sides":8,"minSides":4,"at":[-0.6,0.08,-0.55],"grow":{"depth":3,"splits":2,"angle":38,"length":0.75,"radius":0.12,"lengthFalloff":0.76,"radiusFalloff":0.62,"seed":5,"gnarl":0.4},"tips":{"item":{"use":"crown"},"count":2,"spread":0.18,"scale":[0.8,1.1],"seed":3}},
+  {"id":"canoe","shape":"solid","material":"canoe","shade":"smooth","crease":45,"operation":"subtract","at":[0.5,0.3,0.4],"rotate":[0,-30,0],"operands":[{"shape":"loft","path":[[0,0,-0.85],[0,0,0.85]],"curve":"linear","interpolation":"smooth","sides":14,"sections":[{"at":0,"ellipse":[0.03,0.07]},{"at":0.18,"ellipse":[0.19,0.2]},{"at":0.5,"ellipse":[0.27,0.26],"scale":1},{"at":0.82,"ellipse":[0.19,0.2]},{"at":1,"ellipse":[0.03,0.07]}]},{"shape":"box","size":[1,0.4,2],"at":[0,0.24,0]},{"shape":"loft","path":[[0,0.01,-0.72],[0,0.01,0.72]],"curve":"linear","interpolation":"smooth","sides":14,"sections":[{"at":0,"ellipse":[0.02,0.05]},{"at":0.2,"ellipse":[0.16,0.17]},{"at":0.5,"ellipse":[0.235,0.23],"scale":1},{"at":0.8,"ellipse":[0.16,0.17]},{"at":1,"ellipse":[0.02,0.05]}]}]},
+  {"id":"post","shape":"cylinder","radius":0.05,"topRadius":0.045,"height":0.7,"sides":8,"material":"post","at":[0.95,0.43,-0.45]},
+  {"id":"lantern","attach":{"to":"post","direction":[0,1,0],"item":{"use":"lantern"},"embed":0.005}},
+  {"id":"mooring","shape":"sweep","material":"rope","shade":"smooth","radius":0.016,"sides":6,"path":[[0.98,0.55,-0.45],[1,0.3,-0.2],[0.98,0.14,0.05],[0.9,0.3,0.25]]},
+  {"id":"stones","scatter":{"on":"ground","item":{"use":"stone"},"count":16,"spacing":0.25,"seed":9,"scale":[0.6,1.4],"tilt":[0,15],"offset":-0.01,"mask":{"facing":{"direction":[0,1,0],"maxAngle":10}}}}
+ ],
+ "knobs":{
+  "tree-depth":{"range":[1,4],"step":1,"description":"Fork levels of the tree.","bind":[{"part":"tree","field":"grow.depth","round":true}]},
+  "canoe-beam":{"range":[0.8,1.2],"step":0.05,"description":"Canoe width at midships.","bind":[{"part":"canoe","field":"operands.0.sections.2.scale"},{"part":"canoe","field":"operands.2.sections.2.scale"}]},
+  "stone-count":{"range":[0,40],"step":1,"bind":[{"part":"stones","field":"scatter.count","round":true}]}
+ }
+}

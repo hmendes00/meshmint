@@ -376,14 +376,23 @@ Rule from here on: `composeGameForm` kinds and new example assets must be
 built from operators. Port `ruin-arch` and `coral-growth` onto them as the
 proof, with byte-identical output or an entry in the migration notes.
 
-**Status: stage 1 done (unreleased).** `sweep`, `scatter`, `fracture` and
+**Status: stage 1 released in 0.89.0.** `sweep`, `scatter`, `fracture` and
 `attach` are recipe nodes, with knobs, `revise`, LOD, preview and engine
 presets working on them unchanged, five examples and
 [examples/OPERATORS.md](examples/OPERATORS.md). The proof so far is one
 ruin-arch chip rebuilt with `fracture`: within 0.09% of the volume, not
-byte-identical (see the migration notes). Stage 2 is `branch` (port
-`coral-growth`) and `loft`; porting a whole `ruin-arch` needs a facet-relief
-step that planar cuts cannot express.
+byte-identical (see the migration notes). Porting a whole `ruin-arch` needs a
+facet-relief step that planar cuts cannot express.
+
+**Status: stage 2 done (unreleased).** `branch` (explicit nodes or seeded
+`grow`, convex-hull joints, items at its `tips`) and `loft` (profile, circle
+and ellipse sections matched without twist) are part shapes, with knobs on
+growth and section scales, `revise` (the tallest tree under a triangle
+budget), LOD `sides` caps and four more examples. `coralBranch` rebuilds
+`coral-growth` as one watertight branch part: 2.98% more volume and a 6.36%
+symmetric difference, not byte-identical, because forks become hull joints
+and ridges are not carried (see the migration notes). Next: carry ridged
+profiles on branch limbs, and build a `composeGameForm` kind from operators.
 
 ## Phase 4: adaptive sculpting (L, gated on benchmarks)
 

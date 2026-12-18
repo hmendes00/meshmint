@@ -214,6 +214,7 @@ export {fitStaticAsset,type AssetFitPlan} from './asset-fit.js';
 
 export {ruinArch,type RuinArchPlan} from './ruin-arch.js';
 export {coralGrowth,type CoralGrowthOptions,type CoralRoot,type CoralFork,type CoralSprigs} from './coral-growth.js';
+export {coralBranch} from './coral-branch.js';
 export {composeGameForm,type GameFormPlan,type FormEntry} from './game-form.js';
 export {fuseCoralForm,type CoralFusionSettings} from './coral-fuse.js';
 export {planExport,type ExportStrategy,type StrategyCost} from './optimize.js';

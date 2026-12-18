@@ -1,0 +1,22 @@
+{
+ "name":"Stylized oak",
+ "palette":{"bark":"#6e4b33","leaf":"#5b9e3c","leaf-dark":"#3f7d34","grass":"#7a9a4a"},
+ "budget":{"triangles":6000},
+ "components":{
+  "crown":[
+   {"id":"puff","shape":"sphere","radius":0.34,"sides":7,"rings":5,"material":"leaf","scale":[1,0.8,1]},
+   {"id":"under","shape":"sphere","radius":0.26,"sides":6,"rings":4,"material":"leaf-dark","at":[0.12,-0.14,0.05],"scale":[1,0.75,1]}
+  ]
+ },
+ "parts":[
+  {"id":"tree","shape":"branch","material":"bark","shade":"smooth","crease":75,"sides":8,"minSides":4,
+   "grow":{"depth":3,"splits":3,"angle":36,"length":1.0,"radius":0.17,"lengthFalloff":0.74,"radiusFalloff":0.6,"seed":11,"gnarl":0.4,"spin":100},
+   "tips":{"item":{"use":"crown"},"scale":[0.7,1.0],"seed":4}},
+  {"id":"turf","shape":"cylinder","radius":0.7,"topRadius":0.62,"height":0.08,"sides":10,"material":"grass"}
+ ],
+ "knobs":{
+  "tree-depth":{"range":[1,4],"step":1,"description":"Fork levels: each one adds height, branches and crowns.","bind":[{"part":"tree","field":"grow.depth","round":true}]},
+  "branch-angle":{"range":[20,60],"step":1,"bind":[{"part":"tree","field":"grow.angle"}]},
+  "trunk-length":{"range":[0.6,1.6],"step":0.05,"bind":[{"part":"tree","field":"grow.length"}]}
+ }
+}

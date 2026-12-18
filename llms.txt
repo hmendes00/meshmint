@@ -5,7 +5,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - README.md: quick start and TypeScript usage
 - docs/CLI.md: exact command syntax
 - docs/RECIPES.md: 3D recipe concepts and named asset edits
-- examples/OPERATORS.md: composable operators: sweep (profile along a path), scatter (seeded Poisson-disk placement), fracture (seeded planar cuts into solid pieces), attach (seat an item on a face or by a ray)
+- examples/OPERATORS.md: composable operators: sweep (profile along a path), scatter (seeded Poisson-disk placement), fracture (seeded planar cuts into solid pieces), attach (seat an item on a face or by a ray), branch (a graph of radii or seeded growth as one watertight mesh, with items at its tips), loft (blended profile, circle and ellipse sections along a path)
 - schema.json and dist/index.d.ts: validation and API
 - examples/MCP.md: run `node cli.mjs mcp` to use MeshMint as MCP tools (build, preview with inline image, checks); mcp/SKILL.md: the agent skill
 - examples/NPC-PROFILE.md: reuse a cast style or audit finished sprites from another tool

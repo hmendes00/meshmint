@@ -1,5 +1,5 @@
 /**
- * Composable recipe operators: scatter, fracture and attach. The compiler
+ * Composable recipe operators: scatter, fracture, attach and branch tips. The compiler
  * expands each operator node into ordinary parts (or component uses) while it
  * walks the recipe, so knobs, revise, inspect, preview, LOD and engine presets
  * see plain nodes. Everything here is deterministic: seeded draws, fixed
@@ -11,6 +11,7 @@ import {makeNearest} from './weight-nearest.js';
 import type {SolidKernel} from './solid.js';
 import type {Bounds,Diagnostic,OperatorReport,Part,Q,V2,V3} from './types.js';
 import type {Mesh,Instance} from './compile.js';
+import type {BranchTip} from './branch.js';
 
 type Dict=Record<string,unknown>;
 type Fail=(code:string,path:string,message:string)=>never;
@@ -257,6 +258,37 @@ export function scatter(raw:unknown,path:string,self:Dict,stack:readonly string[
  const warning=placed.length<requested?{code:'SCATTER_SHORT',path,message:`Placed ${placed.length} of ${requested} copies after ${candidates} candidates: spacing ${spacing} m${raw.mask!==undefined?' and the mask':''} leave too little room on ${round(area,1e4)} m². Lower spacing or count, or widen the ${raw.region!==undefined?'region':'mask'}.`}:undefined;
  if(!placed.length)fail('SCATTER_EMPTY',path,'No copy fits. '+warning!.message);
  return {copies:placed,report,...(warning?{warning}:{})};
+}
+
+// ---------------------------------------------------------------- branch tips
+/** Items at a branch's free ends, in the branch part's frame. Each copy draws the same five numbers. */
+export function branchTips(raw:unknown,path:string,self:Dict,tips:readonly BranchTip[],ctx:OperatorContext):{copies:Placed[]}{
+ const {fail}=ctx;
+ if(!isDict(raw))return fail('BRANCH_TIPS',path,'Expected {item, count?, spread?, scale?, yaw?, offset?, align?, seed?, minDepth?}.');
+ allowKeys(raw,['item','count','spread','scale','yaw','offset','align','seed','minDepth'],path,fail);
+ const it=item(raw.item,path+'.item',ctx,'BRANCH_TIPS');
+ const count=raw.count===undefined?1:int(raw.count,path+'.count',fail,1,16);
+ const spread=raw.spread===undefined?0:num(raw.spread,path+'.spread',fail,0,100);
+ const scale=range(raw.scale,path+'.scale',fail,.01,100,[1,1]),yaw=range(raw.yaw,path+'.yaw',fail,-3600,3600,[0,360]);
+ const offset=raw.offset===undefined?0:num(raw.offset,path+'.offset',fail,-100,100);
+ if(raw.align!==undefined&&typeof raw.align!=='boolean')fail('BOOLEAN',path+'.align','Expected true or false.');
+ const seed=raw.seed===undefined?1:int(raw.seed,path+'.seed',fail,0,4294967295);
+ const minDepth=raw.minDepth===undefined?0:int(raw.minDepth,path+'.minDepth',fail,0,16);
+ const chosen=tips.filter(t=>t.depth>=minDepth);
+ if(!chosen.length)fail('BRANCH_TIPS',path+'.minDepth',`No tip is ${minDepth} forks deep; the deepest is ${Math.max(...tips.map(t=>t.depth))}. Lower minDepth.`);
+ if(chosen.length*count>512)fail('BRANCH_TIPS',path+'.count',`${chosen.length} tips × ${count} copies is ${chosen.length*count}; the limit is 512. Lower count or raise minDepth.`);
+ const rng=random(seed),copies:Placed[]=[];
+ for(const t of chosen)for(let k=0;k<count;k++){
+  const r=[rng(),rng(),rng(),rng(),rng()];
+  // A random direction (uniform in height and heading) and a distance up to spread.
+  const z=r[0]*2-1,h=Math.sqrt(Math.max(0,1-z*z)),a=r[1]*Math.PI*2,away:V3=[h*Math.cos(a),z,h*Math.sin(a)];
+  const at=plus(plus(t.at,times(t.direction,offset)),times(away,spread*r[2]));
+  const s=scale[0]+(scale[1]-scale[0])*r[4];
+  let q=axisAngle(yAxis,yaw[0]+(yaw[1]-yaw[0])*r[3]);
+  if(raw.align===true)q=qmul(alignY(t.direction),q);
+  copies.push({node:{...it,id:self.id+'.tip-'+copies.length,at:roundV(at),...(s!==1?{scale:[round(s),round(s),round(s)]}:{})},rotation:q});
+ }
+ return {copies};
 }
 
 // ---------------------------------------------------------------- fracture

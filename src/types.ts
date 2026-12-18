@@ -35,9 +35,68 @@ export type Shape =
       /** Degrees of profile rotation from start to end. */ twist?:number;
       /** Profile scale at the start and end of the path. */ taper?:readonly [number,number];
       caps?:boolean; up?:V3; curveTolerance?:number }
+  /**
+   * One closed mesh along a tree of nodes with radii (trees, roots, pipes, antlers, coral).
+   * Give explicit `nodes` or seeded `grow`. Forks get convex-hull joints, so the whole graph
+   * is one watertight surface. `tips` places items at the free ends (top-level parts only).
+   */
+  | { shape:'branch'; nodes?:readonly BranchNode[]; grow?:BranchGrow;
+      /** Sides of the thickest limbs (default 8); thinner limbs use fewer, down to minSides (default 4). */ sides?:number; minSides?:number;
+      /** How each chain of nodes is smoothed: catmull-rom (default) or linear. */ curve?:'linear'|'catmull-rom';
+      /** Samples per node-to-node segment (default 3 for catmull-rom, 1 for linear). */ steps?:number;
+      tipCap?:'round'|'flat'; rootCap?:'round'|'flat';
+      /** Error BRANCH_LIMIT above this many triangles (default 20,000; at most 80,000). */ maxTriangles?:number;
+      tips?:BranchTips }
+  /**
+   * Cross-sections blended along a path (limbs, hulls, bottles, horns, pillars with entasis).
+   * Profiles with equal point counts pair point by point. Otherwise every section starts where a ray
+   * from its center toward +X leaves it and is resampled by arc length at every section's corners,
+   * so the surface does not twist. Frames follow the path as in sweep.
+   */
+  | { shape:'loft'; path:readonly V3[]; curve?:'linear'|'catmull-rom'|'bezier'; steps?:number; up?:V3;
+      sections:readonly LoftSection[]; interpolation?:'linear'|'smooth';
+      /** Extra rings between neighboring sections (default 4 for smooth, 0 for linear). */ divisions?:number;
+      /** Points around round sections (default 12). Profiles keep their corners. */ sides?:number;
+      caps?:boolean; curveTolerance?:number }
   /** surface "open" allows boundary edges (cards, leaves, banners); "closed" (default) needs a positive-volume shell. */
   | { shape:'mesh'; vertices:readonly V3[]; faces:readonly MeshFace[]; faceOps?:readonly FaceEdit[]; surface?:'closed'|'open' }
   | { shape:'solid'; operation:BooleanOp; operands:readonly SolidOperand[] };
+/** One node of a branch graph. The first node without a parent is a root; every other node names an earlier node as parent. */
+export type BranchNode = {
+  /** Lets later nodes name this one as parent. */ id?:string;
+  /** Id or index of an earlier node. */ parent?:string|number;
+  at:V3; radius:number;
+  /** Radius where the segment from the parent starts (default: the parent's radius, shared among siblings at a fork by area). */ base?:number;
+  /** Points the segment from the parent passes through. */ via?:readonly V3[];
+  /** Sides of the limb that starts with this segment. */ sides?:number;
+};
+/** Seeded growth: a trunk from the origin that splits depth times. Raising depth keeps the existing nodes. */
+export type BranchGrow = {
+  depth:number; splits?:number; /** Degrees between a child and its parent's direction. */ angle?:number;
+  /** Trunk length and base radius in meters. */ length?:number; radius?:number;
+  /** Each level's length and radius as a fraction of its parent's. */ lengthFalloff?:number; radiusFalloff?:number;
+  seed?:number; /** -1 to 1: positive droops, negative lifts. */ gravity?:number;
+  /** 0 to 1: random bends, lengths and angles. */ gnarl?:number;
+  /** Degrees each level turns about its parent (default 137.5). */ spin?:number;
+  /** One child continues its parent's direction. */ leader?:boolean;
+  /** Trunk direction (default +Y). */ direction?:V3;
+};
+/** Items placed at a branch's free ends: foliage clusters, fruit, crystals. Copies are named `<id>.tip-N`. */
+export type BranchTips = {
+  item:OperatorItem; /** Copies per tip (default 1). */ count?:number;
+  /** Copies scatter this far (meters) around each tip. */ spread?:number;
+  scale?:readonly [number,number]; yaw?:readonly [number,number];
+  /** Meters along the tip direction. */ offset?:number;
+  /** true turns each item's +Y along its tip (default false: +Y stays up). */ align?:boolean;
+  seed?:number; /** Only tips at least this many forks from the root. */ minDepth?:number;
+};
+/** One cross-section of a loft: an extrude-format profile, a circle or an ellipse. */
+export type LoftSection = {
+  /** 0–1 along the path (default: evenly spaced). */ at?:number;
+  profile?:OutlineLoop; radius?:number; ellipse?:V2;
+  /** Degrees about the path. */ rotate?:number;
+  /** Uniform or [x, y] scale. */ scale?:number|V2;
+};
 export type UVOptions = {
   mode?:'auto'|'xy'|'xz'|'yz'|'cylindrical'|'face';
   repeat?:V2;
@@ -104,7 +163,10 @@ export type OperatorReport =
   | {id:string;kind:'scatter';requested:number;placed:number;spacing:number;candidates:number;area:number}
   | {id:string;kind:'fracture';cuts:number;sourceVolume:number;keptVolume:number;
      pieces:{id:string;volume:number;center:V3}[];removed:{volume:number;center:V3;reason:'above'|'below'|'inside'|'sliver'}[]}
-  | {id:string;kind:'attach';to:string;point:V3;normal:V3;gap:number;penetration:number};
+  | {id:string;kind:'attach';to:string;point:V3;normal:V3;gap:number;penetration:number}
+  /** operand: path inside a solid, such as "operands.0", when the branch or loft is a boolean operand. */
+  | {id:string;operand?:string;kind:'branch';nodes:number;segments:number;joints:number;tips:number;maxDepth:number;triangles:number;placed?:number}
+  | {id:string;operand?:string;kind:'loft';sections:number;match:'points'|'length';ringVertices:number;rings:number;triangles:number};
 export type Material = string | {
   color:string; roughness?:number; metallic?:number; texture?:string; uvTile?:number;
   normal?:string; normalScale?:number; orm?:string; occlusionStrength?:number;
@@ -154,7 +216,7 @@ export type Report = {
   /** Part instances built with surface "open". Absent when every part is closed. */
   openParts?:number;
   sockets:SocketFrame[]; colliders:ColliderFrame[];
-  /** Present when the recipe uses scatter, fracture or attach nodes. */
+  /** Present when the recipe uses scatter, fracture, attach, branch or loft. */
   operators?:OperatorReport[];
   lights?:readonly PointLightRecipe[];
   animations:{name:string;duration:number;loop:boolean;channels:number;keys:number;targets:string[]}[];

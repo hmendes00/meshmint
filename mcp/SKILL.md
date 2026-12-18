@@ -16,9 +16,13 @@ a new build, never an edit of the exported file.
    `group`, ...). Coordinates are meters, +Y up, +Z front. Rotations are
    degrees. For ropes, rails and hoops use a `sweep`; for many small copies
    (rivets, rocks, grass) a `scatter`; for broken props a `fracture`; to seat
-   eyes, handles or hats on a surface an `attach`. `docs` topic `operators`
-   explains them. Read `operators` in the build result: placed vs requested
-   copies, fracture pieces, and attach contact gaps.
+   eyes, handles or hats on a surface an `attach`; for trees, roots, pipes and
+   coral a `branch` (explicit `nodes` or seeded `grow`, with items at its
+   `tips`); for hulls, limbs and bottles a `loft` of blended sections. `docs`
+   topic `operators` explains them. Read `operators` in the build result:
+   placed vs requested copies, fracture pieces, attach contact gaps, and branch
+   and loft triangle counts. A knob on `grow.depth` with a triangle budget lets
+   `revise` find the biggest tree that fits.
 2. **Write a small recipe file.** A few named parts with stable ids, a
    palette, `"ground": true` for props that sit on the floor, and a `budget`
    (triangles, materials, size). Build it before adding detail.
