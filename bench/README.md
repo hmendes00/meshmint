@@ -1,6 +1,6 @@
 # MeshMint agent benchmark
 
-Ten unseen asset tasks of the kind a game team asks for every week. Each is
+Eleven unseen asset tasks of the kind a game team asks for every week. Each is
 graded by checks that read the delivered files directly. The graders have
 their own GLB reader, ray caster, silhouette and sprite-camera rasterizer and
 PNG reader, so a MeshMint bug cannot pass its own output. Rerun the suite each release with the same agent,
@@ -17,6 +17,7 @@ model and turn budget, and steer the roadmap by the scores.
 | `recolor-variant` | A poison recolor of a shipped sprite sheet that stays pixel-registered | Recoloring the shared finish also turns the banner emblem green; re-baking at a different camera changes the alpha |
 | `engine-export` | A Godot-ready barrel: one collision box, three LOD levels switching at 8 m and 20 m, far level ≤ 120 triangles | Default switch distances; collider centered on the floor point; far level that loses the round outline |
 | `budget-revise` | Make a footbridge as long as a 2,500-triangle budget allows, with supports every ≤ 1.5 m and posts every ≤ 1 m | Supports spread out instead of added; a safe but short bridge; thinner piers to buy length |
+| `revision-chain` | Five rounds of art-direction churn on one eight-prop market kit, each round kept: build from a brief, new palette and taller tables, a 70% budget cut, four damaged variants, then a late recolor and a socket on all twelve | Variants cut from the props before the budget cut; the late recolor skips the variants; round parts cut to hexagons |
 | `sculpt-detail` | Carve a 1.2 cm-deep scar into a sculpted idol within 20,000 triangles | Brush added at the shipped grid: reported visible, but the groove is mostly under 1 cm deep |
 
 ## Run
@@ -80,6 +81,35 @@ also run an agent by hand in each directory. `grade` writes
   cross-section unchanged; the deck level at 1.2 m; sockets at the deck ends.
   Then the length: at least 8.04 m, within 0.1 m of 8.14 m, the longest deck
   this design fits in 2,500 triangles (the reference finds it with `revise`).
+- **`revision-chain`**: one check per round (`round-1` … `round-5`), so
+  partial progress shows; the task passes only when all five do. Each round
+  reads its own folder (`out/round-N/<id>.json` recipes, built, or `.glb`
+  without MeshMint) and every file's scene name, palette (material names and
+  linear colors, no textures or vertex colors) and grounding. Round 1: the
+  brief's materials per prop, triangles within its range, bounds within
+  1 cm of the brief's parts, and outlines (front, side, top) matching the
+  grader's own build of the brief. Round 2: `wood` renamed `dark-wood` with
+  the new colors; the tables 0.9 m tall with the same footprint, top outline
+  and top thickness (vertical rays) and the same triangle count; every other
+  prop unchanged from the agent's round 1. Round 3: at most 70% of the
+  agent's round-2 triangles, same height and materials, outlines from the
+  front, side, top and 45° matching round 2. Round 4: the eight props equal
+  to round 3; each variant within its prop's round-3 triangles and
+  materials, its damage measured in plan views of height slabs (a leg gone
+  from one quadrant, the seat gone beyond X = 0.2, a pole gone above 1 m,
+  nothing above 0.5 m) and the rest matching round 3. Round 5: the new
+  `canvas` color, each of the twelve equal to its round-4 file, and a `top`
+  socket (`kind: socket`, tag `stack`, in MeshMint's extras or plain
+  `extras`) at its bounding box's top center. Outlines are compared with a
+  1-pixel tolerance (the share of each silhouette within 1 px of the other),
+  so thin posts survive an honest side cut while a round part cut to 6
+  sides fails at 0.89 against the 0.93 bar (8 sides scores 0.96).
+  The task asks whether an editable source of truth pays off over a long
+  session of revisions. The no-MeshMint reference keeps its own part lists
+  and regenerates every round, as a careful agent with a script would, so
+  the comparison measures the recipe tooling against a hand-kept generator,
+  not against patching GLBs; an agent that patches GLBs round to round is
+  where drift is expected.
 - **`sculpt-detail`**: the plan keeps every brush and finish; the GLB has at
   most 20,000 triangles; front depth maps (1 cm pixels) against the start
   plan extracted on a fine grid: the groove is at least 1.2 cm deep at 17 of
@@ -149,14 +179,14 @@ agent settings:
 
 ```bash
 node bench/run.mjs prepare /tmp/bench-none --via none
-node bench/run.mjs prepare /tmp/bench-cli --sdk /tmp/meshmint-sdk widen-doorway back-defect mobile-lod engine-export prop-set sprite-8dir recolor-variant budget-revise pad-copper
+node bench/run.mjs prepare /tmp/bench-cli --sdk /tmp/meshmint-sdk widen-doorway back-defect mobile-lod engine-export prop-set sprite-8dir recolor-variant budget-revise pad-copper revision-chain
 node bench/run.mjs agent /tmp/bench-none -- node bench/agents/claude-code.mjs
 node bench/run.mjs agent /tmp/bench-cli -- node bench/agents/claude-code.mjs
 node bench/run.mjs audit /tmp/bench-none
 node bench/run.mjs grade /tmp/bench-cli,/tmp/bench-none
 ```
 
-The CLI run lists the nine tasks that qualify, so both sides score the same
+The CLI run lists the ten tasks that qualify, so both sides score the same
 set; set `MESHMINT_CHROME` (see Prerequisites) before its `prepare` for
 `sprite-8dir` and `recolor-variant`. The no-MeshMint `prepare` needs no
 `--sdk` and no browser.
@@ -189,6 +219,7 @@ Which tasks qualify, and what the agent gets and delivers:
 | `pad-copper` | `guide-arm.glb` (two clips) | `out/guide-arm.glb` | same |
 | `budget-revise` | `bridge.glb` | `out/bridge.glb` | same; sockets found by plain `extras` |
 | `prop-set` | `brief.json` | 30 `out/props/*.glb` | palette = materials named after brief entries with the brief's colors (linear), no textures or vertex colors, every mesh with a material; name = scene name |
+| `revision-chain` | `brief.json` | five folders `out/round-N/*.glb` (8, 8, 8, 12, 12 files) | none: the same grader reads GLBs; sockets by plain `extras` |
 | `mobile-lod` | `lantern.glb` | `out/lantern-lod.glb` | none |
 | `engine-export` | `barrel.glb` | `out/godot/` | none |
 | `sprite-8dir` | `cart.glb` | sheet PNG + JSON | none |

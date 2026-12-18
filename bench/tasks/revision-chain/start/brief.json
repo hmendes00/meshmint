@@ -1,0 +1,61 @@
+{
+ "set": "Riverside market stall kit",
+ "units": "meters, Y up, +Z is the front. Every prop stands on the ground (its lowest point at Y = 0).",
+ "shapes": {
+  "box": "size [x, y, z] around center",
+  "cylinder": "radius and height around center, axis vertical",
+  "lathe": "profile of [radius, y] points from bottom to top, revolved about the vertical axis through base"
+ },
+ "roundSides": 16,
+ "palette": {"wood": "#a0764a", "canvas": "#e3d5b2", "iron": "#3f4245", "glass": "#f2c25a"},
+ "props": {
+  "stall": {"name": "Market Stall", "triangles": [240, 370], "parts": [
+   {"id": "pole-front-left", "shape": "cylinder", "radius": 0.04, "height": 2.2, "center": [-0.95, 1.1, 0.55], "material": "wood"},
+   {"id": "pole-front-right", "shape": "cylinder", "radius": 0.04, "height": 2.2, "center": [0.95, 1.1, 0.55], "material": "wood"},
+   {"id": "pole-back-left", "shape": "cylinder", "radius": 0.04, "height": 2.2, "center": [-0.95, 1.1, -0.55], "material": "wood"},
+   {"id": "pole-back-right", "shape": "cylinder", "radius": 0.04, "height": 2.2, "center": [0.95, 1.1, -0.55], "material": "wood"},
+   {"id": "canopy", "shape": "box", "size": [2.1, 0.08, 1.3], "center": [0, 2.24, 0], "material": "canvas"},
+   {"id": "counter", "shape": "box", "size": [1.86, 0.05, 0.5], "center": [0, 0.875, 0.3], "material": "wood"},
+   {"id": "front-panel", "shape": "box", "size": [1.86, 0.85, 0.03], "center": [0, 0.425, 0.535], "material": "wood"}
+  ]},
+  "table": {"name": "Market Table", "triangles": [220, 340], "parts": [
+   {"id": "tabletop", "shape": "box", "size": [1.4, 0.05, 0.7], "center": [0, 0.725, 0], "material": "wood"},
+   {"id": "leg-front-left", "shape": "cylinder", "radius": 0.035, "height": 0.7, "center": [-0.6, 0.35, 0.27], "material": "wood"},
+   {"id": "leg-front-right", "shape": "cylinder", "radius": 0.035, "height": 0.7, "center": [0.6, 0.35, 0.27], "material": "wood"},
+   {"id": "leg-back-left", "shape": "cylinder", "radius": 0.035, "height": 0.7, "center": [-0.6, 0.35, -0.27], "material": "wood"},
+   {"id": "leg-back-right", "shape": "cylinder", "radius": 0.035, "height": 0.7, "center": [0.6, 0.35, -0.27], "material": "wood"}
+  ]},
+  "round-table": {"name": "Round Table", "triangles": [160, 240], "parts": [
+   {"id": "tabletop", "shape": "cylinder", "radius": 0.4, "height": 0.04, "center": [0, 0.73, 0], "material": "wood"},
+   {"id": "post", "shape": "cylinder", "radius": 0.05, "height": 0.67, "center": [0, 0.375, 0], "material": "wood"},
+   {"id": "foot", "shape": "cylinder", "radius": 0.25, "height": 0.04, "center": [0, 0.02, 0], "material": "iron"}
+  ]},
+  "bench": {"name": "Market Bench", "triangles": [220, 340], "parts": [
+   {"id": "seat", "shape": "box", "size": [1.2, 0.05, 0.32], "center": [0, 0.425, 0], "material": "wood"},
+   {"id": "leg-front-left", "shape": "cylinder", "radius": 0.03, "height": 0.4, "center": [-0.5, 0.2, 0.11], "material": "wood"},
+   {"id": "leg-front-right", "shape": "cylinder", "radius": 0.03, "height": 0.4, "center": [0.5, 0.2, 0.11], "material": "wood"},
+   {"id": "leg-back-left", "shape": "cylinder", "radius": 0.03, "height": 0.4, "center": [-0.5, 0.2, -0.11], "material": "wood"},
+   {"id": "leg-back-right", "shape": "cylinder", "radius": 0.03, "height": 0.4, "center": [0.5, 0.2, -0.11], "material": "wood"}
+  ]},
+  "stool": {"name": "Stool", "triangles": [210, 320], "parts": [
+   {"id": "seat", "shape": "cylinder", "radius": 0.18, "height": 0.04, "center": [0, 0.43, 0], "material": "wood"},
+   {"id": "leg-front", "shape": "cylinder", "radius": 0.025, "height": 0.41, "center": [0, 0.205, 0.12], "material": "iron"},
+   {"id": "leg-back-right", "shape": "cylinder", "radius": 0.025, "height": 0.41, "center": [0.1039, 0.205, -0.06], "material": "iron"},
+   {"id": "leg-back-left", "shape": "cylinder", "radius": 0.025, "height": 0.41, "center": [-0.1039, 0.205, -0.06], "material": "iron"}
+  ]},
+  "barrel": {"name": "Barrel", "triangles": [180, 280], "parts": [
+   {"id": "body", "shape": "lathe", "profile": [[0, 0], [0.24, 0], [0.28, 0.4], [0.24, 0.8], [0, 0.8]], "base": [0, 0, 0], "material": "wood"},
+   {"id": "hoop-low", "shape": "cylinder", "radius": 0.27, "height": 0.04, "center": [0, 0.15, 0], "material": "iron"},
+   {"id": "hoop-high", "shape": "cylinder", "radius": 0.27, "height": 0.04, "center": [0, 0.65, 0], "material": "iron"}
+  ]},
+  "sack": {"name": "Grain Sack", "triangles": [130, 200], "parts": [
+   {"id": "body", "shape": "lathe", "profile": [[0, 0], [0.2, 0], [0.25, 0.15], [0.24, 0.4], [0.12, 0.55], [0.06, 0.6], [0, 0.6]], "base": [0, 0, 0], "material": "canvas"}
+  ]},
+  "lantern-post": {"name": "Lantern Post", "triangles": [120, 190], "parts": [
+   {"id": "foot", "shape": "cylinder", "radius": 0.15, "height": 0.05, "center": [0, 0.025, 0], "material": "iron"},
+   {"id": "post", "shape": "cylinder", "radius": 0.04, "height": 1.85, "center": [0, 0.975, 0], "material": "iron"},
+   {"id": "arm", "shape": "box", "size": [0.34, 0.03, 0.03], "center": [0.17, 1.85, 0], "material": "iron"},
+   {"id": "lamp", "shape": "box", "size": [0.16, 0.22, 0.16], "center": [0.3, 1.725, 0], "material": "glass"}
+  ]}
+ }
+}

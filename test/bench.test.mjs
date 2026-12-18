@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {selfTest,prepare,gradeTask,grade,needsOf} from '../bench/run.mjs';
 import {readJSON,writeJSON,readPng} from '../bench/lib.mjs';
 
-const NODE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','sculpt-detail','widen-doorway'];
+const NODE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','revision-chain','sculpt-detail','widen-doorway'];
 const BROWSER_TASKS=['recolor-variant','sprite-8dir'];
 const failures=r=>JSON.stringify(r.tasks.filter(t=>!t.skipped&&!(t.unchanged.ok&&t.reference.ok&&t.broken.ok)),null,1);
 
@@ -119,6 +119,41 @@ test('budget-revise: a valid but cautious bridge fails only on length',async t=>
  assert.ok((await gradeTask('budget-revise',dir)).checks.find(c=>c.id==='same-design').pass===false);
 });
 
+test('revision-chain: each drift mistake fails its own round only, on both paths',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-chain-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const {solve}=await import('../bench/tasks/revision-chain/reference.mjs'),none=await import('../bench/tasks/revision-chain/none.mjs');
+ const failed=async(via,opts)=>{const dir=join(root,via+'-'+Object.keys(opts).join());await prepare(dir,['revision-chain'],undefined,via==='none'?'none':'cli');
+  await (via==='none'?none.reference:solve)(join(dir,'revision-chain'),opts);
+  return (await gradeTask('revision-chain',join(dir,'revision-chain'),via)).checks.filter(c=>!c.pass).map(c=>c.id);};
+ for(const via of ['cli','none']){
+  // A budget cut to hexagons loses the round outlines; variants cut from the uncut models blow the round-3 budget;
+  // a late recolor that skips the variants leaves the broken stall's canopy the old red.
+  assert.deepEqual(await failed(via,{cutSides:6}),['round-3'],via);
+  assert.deepEqual(await failed(via,{variantsFrom:2}),['round-4'],via);
+  assert.deepEqual(await failed(via,{stale5:true}),['round-5'],via);
+ }
+});
+
+test('revision-chain: undamaged variants, a thickened table top and a missing socket are each caught',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-chain-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['revision-chain']);
+ const dir=join(root,'revision-chain'),out=(n,id)=>join(dir,'out/round-'+n,id+'.json');
+ await (await import('../bench/tasks/revision-chain/reference.mjs')).solve(dir);
+ const g=async()=>Object.fromEntries((await gradeTask('revision-chain',dir)).checks.map(c=>[c.id,c.pass?'':c.detail]));
+ // Round 2 reaching 0.9 m with a thicker top instead of longer legs alone.
+ const table=await readJSON(out(2,'table')),top=table.parts.find(p=>p.id==='tabletop');top.size[1]=0.06;top.at[1]=0.87;
+ await writeJSON(out(2,'table'),table);
+ let r=await g();assert.match(r['round-2'],/table: top at 0\.900 m, 0\.060 m thick \(was 0\.050\)/);
+ // Round 4 variants that are only renamed copies of their props.
+ for(const [id,base,name] of [['table-broken','table','Market Table (broken)'],['bench-broken','bench','Market Bench (broken)'],['stall-broken','stall','Market Stall (broken)'],['barrel-broken','barrel','Barrel (broken)']])
+  await writeJSON(out(4,id),{...await readJSON(out(3,base)),name});
+ r=await g();
+ for(const s of ['−X −Z leg is still there','seat still beyond X = 0.2','pole still reaches above 1 m','top at 0.800 m'])assert.ok(r['round-4'].includes(s),s+' in '+r['round-4']);
+ // Round 5 without the socket on one prop.
+ const sack=await readJSON(out(5,'sack'));sack.parts=sack.parts.filter(p=>!p.socket);await writeJSON(out(5,'sack'),sack);
+ assert.match((await g())['round-5'],/sack: no socket named top/);
+});
+
 test('outcomes: honest failure scores above a wrong claim, and a front-changing fix is caught',async t=>{
  const root=await mkdtemp(join(tmpdir(),'bench-'));t.after(()=>rm(root,{recursive:true,force:true}));
  await prepare(root,['back-defect']);
@@ -155,7 +190,7 @@ test('an MCP run gets a server config rooted at each task, and grade scores the 
  await assert.rejects(prepare(join(mcp,'other'),['back-defect'],undefined,'ftp'),/--via/);
 });
 
-const NONE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','recolor-variant','sprite-8dir','widen-doorway'];
+const NONE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','recolor-variant','revision-chain','sprite-8dir','widen-doorway'];
 test('without MeshMint: every variant rejects the untouched start, passes a MeshMint-free reference and catches its broken solution, with no browser',async()=>{
  const r=await selfTest([],{via:'none',chrome:''});
  assert.ok(r.ok,failures(r));
@@ -177,7 +212,7 @@ test('prepare --via none hands over engine files only: no recipe, SDK, MCP confi
   assert.ok(!files.some(f=>f.endsWith('.mcp.json')),task);
   // The only JSON handed over is data a game team would have anyway: the prop brief and the shipped sprite metadata.
   assert.deepEqual(files.filter(f=>f.endsWith('.json')).map(f=>f.slice(root.length+1)),
-   {'prop-set':['prop-set/brief.json'],'recolor-variant':['recolor-variant/sprites/cauldron-8dir.json']}[task]??[]);
+   {'prop-set':['prop-set/brief.json'],'revision-chain':['revision-chain/brief.json'],'recolor-variant':['recolor-variant/sprites/cauldron-8dir.json']}[task]??[]);
  }
  assert.match(await readFile(join(root,'engine-export','TASK.md'),'utf8'),/`barrel\.glb`[^]*general-purpose tools/);
  assert.equal(await needsOf('sprite-8dir','none').then(n=>n.length),0);
