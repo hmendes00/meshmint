@@ -61,8 +61,12 @@ export type AuditOptions={
 };
 export type AuditStats={generator?:string;triangles:number;vertices:number;drawCalls:number;materials:number;textures:number;nodes:number;meshes:number;
  skins:number;animations:number;bounds:{min:V3;max:V3;size:V3}|null;lodLevels:number;colliders:number};
-export type AuditLod={level:number;source:string;triangles:number;iou?:number;worstView?:string;begin?:number;end?:number|null;coverage?:number};
+export type AuditLod={level:number;source:string;triangles:number;iou?:number;worstView?:string;
+ /** Largest connected region of LOD0's silhouette (pixels, at the level's compare size) more than 1 px from this level's outline. */
+ lostPixels?:number;begin?:number;end?:number|null;coverage?:number};
 export type AuditReport=ReturnType<typeof outcome>&{warnings:AuditFinding[];info:AuditFinding[];counts:{errors:number;warnings:number;info:number};
+ /** One line for people: what was found, and what was not verified. A clean audit is not proof the asset is right. */
+ coverage:string;
  stats:AuditStats;budget:{profile:AuditProfileName;explicit:boolean;limits:AuditBudget};lods?:AuditLod[];
  textures?:{index:number;name:string;width:number;height:number;mimeType:string}[]};
 
@@ -96,6 +100,15 @@ function localMatrix(n:any):number[]|undefined{
   2*(x*z+w*y)*c,2*(y*z-w*x)*c,(1-2*(x*x+y*y))*c,0,t[0],t[1],t[2],1];
 }
 const GODOT_HIDDEN=/[-$_](colonly|convcolonly)\d*$/i,GODOT_VISIBLE=/[-$_](col|convcol)\d*$/i,UNREAL=/^(UBX|UCX|USP|UCP)_/;
+/** Godot's own rule (ResourceImporterScene _teststr, after it replaces . : @ / " % with _): trailing digits, spaces and _ dropped; then $hint anywhere, or -hint / _hint at the end, any case. */
+function godotCollisionHint(name:string){
+ const w=name.replace(/[.:@/"%]/g,'_').replace(/[\d\s_]+$/,'').toLowerCase();
+ return ['convcolonly','colonly','convcol','col'].find(h=>w.includes('$'+h)||w.endsWith('-'+h)||w.endsWith('_'+h))??'';
+}
+/** Names that look like a collision mesh to a person (col, colonly, collision, collider, col-only) but not to Godot. Dots are left alone: Godot rewrites them. */
+const GODOT_NEAR=/(colonly|col[-_ ]only|collision|collider|(^|[-_ $])(conv)?col($|[-_ \d]))/i,GODOT_NEAR_TAIL=/[-_ $]*((conv)?col(lision|lider)?([-_ ]?only)?)([-_ ].*)?$/i;
+/** Unreal collision prefixes with the wrong separator or case. */
+const UNREAL_NEAR=/^(ubx|ucx|usp|ucp)([-_. ]|[A-Z0-9])/i;
 const LOD_SUFFIX=/(?:^|[_\-. ])LOD_?(\d+)$/i,LOD_PREFIX=/^LOD_?(\d+)[_\-. ]/i;
 function component(dv:DataView,p:number,ct:number,normalized:boolean){
  const x=ct===5126?dv.getFloat32(p,true):ct===5125?dv.getUint32(p,true):ct===5123?dv.getUint16(p,true):ct===5121?dv.getUint8(p):ct===5122?dv.getInt16(p,true):dv.getInt8(p);
@@ -107,6 +120,33 @@ function base64(s:string){
  let bits=0,acc=0,j=0;
  for(const ch of clean){acc=acc<<6|t.indexOf(ch);bits+=6;if(bits>=8){bits-=8;if(j<out.length)out[j++]=acc>>bits&255;}}
  return out.subarray(0,j);
+}
+
+/** NORMALS_FLIPPED: the share of a mesh's area facing the wrong way before it is reported. */
+const NORMALS_FLIPPED_SHARE=0.1;
+/**
+ * Area of a triangle list, the area whose stored normals (summed over the three corners) point against the winding,
+ * and, when the surface is closed (every edge, with corners welded, shared by an even number of triangles), its signed volume.
+ */
+function facing(D:Float64Array,idx:Uint32Array,N:Float64Array|undefined,diag:number){
+ let area=0,against=0,volume=0;
+ const q=Math.max(diag*1e-5,1e-9),key=(i:number)=>Math.round(D[3*i]/q)+','+Math.round(D[3*i+1]/q)+','+Math.round(D[3*i+2]/q);
+ let top=0;for(const i of idx)if(i>top)top=i;
+ const weld=new Map<string,number>(),id=new Uint32Array(top+1);
+ for(const i of new Set(idx)){const k=key(i);let w=weld.get(k);if(w===undefined){w=weld.size;weld.set(k,w);}id[i]=w;}
+ const edges=new Map<number,number>(),W=weld.size+1;
+ for(let t=0;t<idx.length;t+=3){
+  const a=idx[t],b=idx[t+1],c=idx[t+2];
+  const ux=D[3*b]-D[3*a],uy=D[3*b+1]-D[3*a+1],uz=D[3*b+2]-D[3*a+2],vx=D[3*c]-D[3*a],vy=D[3*c+1]-D[3*a+1],vz=D[3*c+2]-D[3*a+2];
+  const cx=uy*vz-uz*vy,cy=uz*vx-ux*vz,cz=ux*vy-uy*vx,A=Math.hypot(cx,cy,cz)/2;
+  if(!(A>0))continue;
+  area+=A;
+  if(N){const nx=N[3*a]+N[3*b]+N[3*c],ny=N[3*a+1]+N[3*b+1]+N[3*c+1],nz=N[3*a+2]+N[3*b+2]+N[3*c+2];if(nx*cx+ny*cy+nz*cz<0)against+=A;}
+  volume+=(D[3*a]*(D[3*b+1]*D[3*c+2]-D[3*b+2]*D[3*c+1])+D[3*a+1]*(D[3*b+2]*D[3*c]-D[3*b]*D[3*c+2])+D[3*a+2]*(D[3*b]*D[3*c+1]-D[3*b+1]*D[3*c]))/6;
+  for(const [x,y] of [[id[a],id[b]],[id[b],id[c]],[id[c],id[a]]]){if(x===y)continue;const e=Math.min(x,y)*W+Math.max(x,y);edges.set(e,(edges.get(e)??0)+1);}
+ }
+ let closed=edges.size>0;for(const n of edges.values())if(n%2){closed=false;break;}
+ return {area,against,...(closed?{volume}:{})};
 }
 
 /** Parse and validate a GLB or .gltf into world-space draws. Never throws on bad content: problems become findings. */
@@ -265,7 +305,7 @@ export function readGlbModel(bytes:Uint8Array,resources:Record<string,Uint8Array
  // Geometry, per mesh primitive in local space (validated once), then per node in world space.
  type Local={pos:Float64Array;idx:Uint32Array;count:number;material:number};
  const locals=new Map<string,Local|null>();
- const degenerate=new Map<number,{tris:number;bad:number}>(),noNormals=new Set<number>(),badNormals=new Map<number,number>();
+ const degenerate=new Map<number,{tris:number;bad:number}>(),noNormals=new Set<number>(),badNormals=new Map<number,number>(),flipped=new Map<number,{area:number;against:number;inward:number;closedArea:number;double:boolean}>();
  const meshName=(mi:number)=>arr('meshes')[mi]?.name??'mesh '+mi;
  const localPrim=(mi:number,pi:number):Local|null=>{
   const key=mi+':'+pi;if(locals.has(key))return locals.get(key)!;
@@ -314,7 +354,15 @@ export function readGlbModel(bytes:Uint8Array,resources:Record<string,Uint8Array
      const d=degenerate.get(mi)??{tris:0,bad:0};d.tris+=idx.length/3;d.bad+=dbad;degenerate.set(mi,d);
      const mat=arr('materials')[p.material];
      if(idx.length&&p.attributes.NORMAL===undefined&&!mat?.extensions?.KHR_materials_unlit)noNormals.add(mi);
-     if(p.attributes.NORMAL!==undefined){const N=readAcc(p.attributes.NORMAL);if(N&&N.n===3){let off=0;for(let j=0;j<N.count;j++){const l=Math.hypot(N.data[3*j],N.data[3*j+1],N.data[3*j+2]);if(Math.abs(l-1)>.01)off++;}if(off)badNormals.set(mi,(badNormals.get(mi)??0)+off);}}
+     const N=p.attributes.NORMAL===undefined?undefined:readAcc(p.attributes.NORMAL);
+     if(N&&N.n===3){let off=0;for(let j=0;j<N.count;j++){const l=Math.hypot(N.data[3*j],N.data[3*j+1],N.data[3*j+2]);if(Math.abs(l-1)>.01)off++;}if(off)badNormals.set(mi,(badNormals.get(mi)??0)+off);}
+     // Facing: stored normals against the winding, or a closed surface wound inside out (seen from outside, its faces are back faces).
+     if(mode===4&&idx.length){
+      const f=facing(D,idx,N&&N.n===3&&N.count===P.count?N.data:undefined,diag);
+      const c=flipped.get(mi)??{area:0,against:0,inward:0,closedArea:0,double:false};
+      c.area+=f.area;c.against+=f.against;c.double||=!!mat?.doubleSided;if(f.volume!==undefined){c.closedArea+=f.area;if(f.volume<0)c.inward+=f.area;}
+      flipped.set(mi,c);
+     }
      res={pos:P.data,idx,count:P.count,material:p.material??-1};
     }
    }else if(P)add('ACCESSOR_INVALID','error',path,'POSITION must be VEC3.','Re-export the file.',{where});
@@ -368,7 +416,17 @@ export function readGlbModel(bytes:Uint8Array,resources:Record<string,Uint8Array
   add('DEGENERATE_TRIANGLES',share>.01?'warning':'info','$meshes.'+meshName(mi),d.bad+' of '+d.tris+' triangles of mesh "'+meshName(mi)+'" have zero area ('+r3(share*100)+'%). They waste draw time and break normals, lightmap UVs and physics cooking.',
    'Merge by distance / remove degenerate faces in your modeling tool and re-export.',{where:{mesh:meshName(mi)},value:d.bad,limit:0});
  }
- for(const mi of noNormals)add('NORMALS_MISSING','warning','$meshes.'+meshName(mi),'Mesh "'+meshName(mi)+'" has no NORMAL attribute. Engines then compute flat normals, so smooth surfaces look faceted and shading differs between engines.',
+ // Collision-only meshes are never drawn, so their normals do not matter.
+ const hiddenOnly=(mi:number)=>{const users=sceneNodes.filter(id=>nodes[id].mesh===mi);return users.length>0&&users.every(id=>nodes[id].collider!==''&&!nodes[id].render);};
+ for(const [mi,c] of flipped){
+  if(hiddenOnly(mi)||!c.area)continue;
+  const against=c.against/c.area,inward=c.inward/c.area;
+  if(against>=NORMALS_FLIPPED_SHARE)add('NORMALS_FLIPPED','warning','$meshes.'+meshName(mi),Math.round(against*100)+'% of the surface of mesh "'+meshName(mi)+'" (by area) has normals pointing against its triangle winding, into the surface. Those faces are lit from behind: dark or black in the light, bright in shadow.',
+   'Recalculate normals outside (Blender: Mesh > Normals > Recalculate Outside) or negate the stored normals, and re-export.',{where:{mesh:meshName(mi)},value:r3(against),limit:NORMALS_FLIPPED_SHARE});
+  else if(!c.double&&inward>=NORMALS_FLIPPED_SHARE)add('NORMALS_FLIPPED','warning','$meshes.'+meshName(mi),'Mesh "'+meshName(mi)+'" is a closed surface wound inside out ('+Math.round(inward*100)+'% of its area): its triangles face inward, so engines cull the outside and draw the inside.',
+   'Flip the faces (Blender: Mesh > Normals > Recalculate Outside, or Flip) and re-export.',{where:{mesh:meshName(mi)},value:r3(inward),limit:NORMALS_FLIPPED_SHARE});
+ }
+ for(const mi of noNormals)if(!hiddenOnly(mi))add('NORMALS_MISSING','warning','$meshes.'+meshName(mi),'Mesh "'+meshName(mi)+'" has no NORMAL attribute. Engines then compute flat normals, so smooth surfaces look faceted and shading differs between engines.',
   'Export with normals (Blender: Geometry > Normals).',{where:{mesh:meshName(mi)}});
  for(const [mi,c] of badNormals)add('NORMALS_INVALID','warning','$meshes.'+meshName(mi),c+' normals of mesh "'+meshName(mi)+'" are not unit length. Lighting on those vertices is too dark, too bright or black.',
   'Recalculate normals and re-export.',{where:{mesh:meshName(mi)},value:c,limit:0});
@@ -436,9 +494,99 @@ export function silhouettes(draws:readonly Draw[],box:Box,views:readonly Silhoue
  });
 }
 export function iou(a:Uint8Array,b:Uint8Array){let i=0,u=0;for(let k=0;k<a.length;k++){if(a[k]&&b[k])i++;if(a[k]||b[k])u++;}return u?i/u:1;}
+/**
+ * Pixels of ref that are more than one pixel away from any pixel of mask (so not an outline that moved by a pixel
+ * when decimated), grouped into 4-connected regions. Returns the regions, largest first, and ref's pixel count.
+ */
+export function lostRegions(ref:Uint8Array,mask:Uint8Array,size:number){
+ const near=new Uint8Array(mask.length);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(mask[y*size+x])for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<size&&xx>=0&&xx<size)near[yy*size+xx]=1;}
+ const lost=new Uint8Array(ref.length);let area=0;
+ for(let k=0;k<ref.length;k++){if(ref[k])area++;if(ref[k]&&!near[k])lost[k]=1;}
+ const regions:{pixels:number;cells:number[]}[]=[],stack:number[]=[];
+ for(let k=0;k<lost.length;k++)if(lost[k]){
+  const cells:number[]=[];lost[k]=0;stack.push(k);
+  while(stack.length){const c=stack.pop()!;cells.push(c);const x=c%size,y=(c-x)/size;
+   for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]])if(nx>=0&&ny>=0&&nx<size&&ny<size&&lost[ny*size+nx]){lost[ny*size+nx]=0;stack.push(ny*size+nx);}}
+  regions.push({pixels:cells.length,cells});
+ }
+ return {regions:regions.sort((a,b)=>b.pixels-a.pixels),area};
+}
+/**
+ * LOD_PART_LOST: a part counts as lost when at least LOD_PART_SHARE of its own outline (and LOD_PART_MIN_PX pixels) is gone, when one
+ * lost region is over LOD_REGION_SHARE of the whole outline, or when it has no namesake in the level. A warning when what went is at
+ * least LOD_PART_WARN_SHARE of LOD0's outline from one side, else info.
+ */
+const LOD_PART_MIN_PX=6,LOD_PART_SHARE=0.5,LOD_REGION_SHARE=0.05,LOD_PART_WARN_SHARE=0.02;
+/** LOD0's parts for LOD_PART_LOST: drawn nodes, or materials when LOD0 is a single node. */
+function lodParts(draws:readonly Draw[],nodes:readonly MNode[],materials:any[]){
+ const by=(key:(d:Draw)=>string)=>{const m=new Map<string,Draw[]>();for(const d of draws){const k=key(d);m.set(k,[...(m.get(k)??[]),d]);}return [...m].map(([name,draws])=>({name,draws}));};
+ const n=by(d=>nodes[d.node].key||nodes[d.node].path||'#'+d.node);
+ return n.length>1?n:by(d=>'material '+(typeof materials[d.material]?.name==='string'?materials[d.material].name:d.material));
+}
 const LOD_VIEWS:SilhouetteView[]=[0,45,90,135,180,225,270,315].map(yaw=>({id:'yaw '+yaw,yaw,elevation:15}));
 
+// ------------------------------------------------------------------ coverage
+/** What no GLB audit judges; listed in every report's unchecked. */
+export const GLB_NOT_JUDGED:Unchecked[]=[
+ {area:'visual-quality',reason:'How the asset looks is not judged: shape, proportions and style, texture content (seams, colour space, baked lighting), UV layout, and whether it is the asset that was asked for.',enable:'Render it (meshmint preview) and compare it with the request.'},
+ {area:'task-requirements',reason:'Only expectations passed as options are checked. Requirements of the task that are not options (part names, materials and colours, exact placement, collider shapes, what must stay unchanged) are not.',enable:'Check each requirement of the task yourself; after editing an approved file, also run audit-diff.'},
+];
+/** The one-line summary every audit report carries (and the CLI prints last on stderr). */
+export function coverageLine(c:{errors:number;warnings:number},unchecked:readonly Unchecked[]){
+ const areas=[...new Set(unchecked.map(u=>u.area.replace(/^(before|after):/,'')))];
+ const head=c.errors?c.errors+' error'+(c.errors>1?'s':'')+(c.warnings?' and '+c.warnings+' warning'+(c.warnings>1?'s':''):'')+' in the checks run.':
+  c.warnings?'No errors; '+c.warnings+' warning'+(c.warnings>1?'s':'')+' to fix or explain.':'No problems found in the checks run.';
+ return head+' Not verified: '+(areas.join(', ')||'nothing listed')+' (see unchecked).'+(c.errors?'':' A clean audit is not proof the asset is right: also check the task\'s own requirements.');
+}
+
+// ------------------------------------------------------------------ skin islands
+/**
+ * Patches of at least 3 (welded) vertices bound 100% to one joint, connected to the rest of the mesh only through vertices
+ * with no weight on that joint, whose centre is more than twice as far from that joint as from a joint the surrounding
+ * vertices follow. Conservative: a joint's own region (a hip around the hip joint) is never a patch like this.
+ */
+export function skinIslands(d:Draw,J:Float64Array,W:Float64Array,joints:(MNode|undefined)[],nodes:readonly MNode[]){
+ const n=d.vertices,P=d.pos;
+ const box=boundsOf([d]);if(!box)return [];
+ const q=Math.max(Math.hypot(...[0,1,2].map(k=>box.max[k]-box.min[k]))*1e-5,1e-9),weld=new Map<string,number>(),id=new Int32Array(n);
+ for(let i=0;i<n;i++){const k=Math.round(P[3*i]/q)+','+Math.round(P[3*i+1]/q)+','+Math.round(P[3*i+2]/q);let w=weld.get(k);if(w===undefined){w=weld.size;weld.set(k,w);}id[i]=w;}
+ const V=weld.size,adj:Set<number>[]=Array.from({length:V},()=>new Set<number>());
+ for(let t=0;t+2<d.idx.length;t+=3)for(const [a,b] of [[0,1],[1,2],[2,0]]){const x=id[d.idx[t+a]],y=id[d.idx[t+b]];if(x!==y){adj[x].add(y);adj[y].add(x);}}
+ // Per welded vertex: joint weights (summed over its split copies, the first copy wins) and position.
+ const wts:Map<number,number>[]=Array.from({length:V},()=>new Map()),pos=new Float64Array(V*3),done=new Uint8Array(V);
+ for(let i=0;i<n;i++){const v=id[i];if(done[v])continue;done[v]=1;pos.set(P.subarray(3*i,3*i+3),3*v);
+  let sum=0;for(let k=0;k<4;k++)sum+=Math.max(0,W[4*i+k]);if(sum<=0)continue;
+  for(let k=0;k<4;k++){const w=W[4*i+k]/sum;if(w>0.01)wts[v].set(J[4*i+k],(wts[v].get(J[4*i+k])??0)+w);}}
+ const jointPos=(j:number)=>{const m=joints[j]?.world;return m?[m[12],m[13],m[14]]:undefined;};
+ const inSkin=new Set(joints.map(x=>x?.index)),isRoot=(j:number)=>{let p=joints[j]?.parent??-1;for(let g=0;p>=0&&g<256;g++){if(inSkin.has(p))return false;p=nodes[p]?.parent??-1;}return !!joints[j];};
+ const full=(v:number)=>{for(const [j,w] of wts[v])if(w>=0.99)return j;return -1;};
+ const seen=new Uint8Array(V),out:{joint:string;root:boolean;vertices:number;at:number[];far:number;near:number;neighbours:string[]}[]=[];
+ for(let v=0;v<V;v++){
+  const j=full(v);if(j<0||seen[v])continue;
+  // The connected patch of vertices that carry j at all.
+  const patch:number[]=[],stack=[v];seen[v]=1;let pure=true;const around=new Map<number,number>();
+  while(stack.length){const x=stack.pop()!;patch.push(x);if(full(x)!==j)pure=false;
+   for(const y of adj[x]){if(wts[y].has(j)){if(!seen[y]){seen[y]=1;stack.push(y);}}else for(const [k,w] of wts[y])around.set(k,(around.get(k)??0)+w);}}
+  if(!pure||patch.length<3||!around.size)continue;
+  const c=[0,1,2].map(k=>patch.reduce((s,x)=>s+pos[3*x+k],0)/patch.length),jp=jointPos(j);if(!jp)continue;
+  const dist=(p:number[])=>Math.hypot(p[0]-c[0],p[1]-c[1],p[2]-c[2]),far=dist(jp);
+  const others=[...around.keys()].map(k=>({k,p:jointPos(k)})).filter(x=>x.p).map(x=>({k:x.k,d:dist(x.p!)}));
+  if(!others.length)continue;const near=Math.min(...others.map(x=>x.d));
+  if(far>2*near&&far-near>q*1e3)out.push({joint:joints[j]?.name||'#'+j,root:isRoot(j),vertices:patch.length,at:c,far,near,
+   neighbours:[...around].sort((a,b)=>b[1]-a[1]).map(([k])=>joints[k]?.name||'#'+k)});
+ }
+ return out;
+}
+
 // ------------------------------------------------------------------ audit
+/** PIVOT_AT_EDGE: the origin within 5% of the footprint size (at least 5 mm) of an X or Z footprint edge, but inside it. */
+const PIVOT_EDGE_SHARE=0.05;
+function edgeOf(box:Box,size:number[]){
+ const near=[0,2].map(k=>{const m=Math.max(0.005,PIVOT_EDGE_SHARE*size[k]);return size[k]>2*m&&Math.min(Math.abs(box.min[k]),Math.abs(box.max[k]))<=m?m:0;});
+ if(!near[0]&&!near[1])return undefined;
+ return {corner:!!(near[0]&&near[1]),margin:Math.max(near[0],near[1]),where:near[0]&&near[1]?'corner':'edge'};
+}
 function checkOptions(o:AuditOptions){
  if(o===null||typeof o!=='object'||Array.isArray(o))bad('$options','Expected an options object.');
  for(const k of Object.keys(o))if(!KEYS.includes(k))bad('$options.'+k,'Unknown option. Use '+KEYS.join(', ')+'.');
@@ -471,7 +619,12 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
   const all=findings.map(f=>o.strict&&f.severity==='warning'?{...f,severity:'error' as const}:f).sort((a,b)=>order[a.severity]-order[b.severity]);
   const warnings=all.filter(f=>f.severity!=='info'),info=all.filter(f=>f.severity==='info');
   const errors=all.filter(f=>f.severity==='error').length;
-  return {...outcome({ok:errors===0,checked,unchecked,warnings}),warnings,info,counts:{errors,warnings:warnings.length-errors,info:info.length},
+  unchecked.push(...GLB_NOT_JUDGED);
+  if(checked.includes('pivot')||checked.includes('grounding')||checked.includes('skin'))unchecked.push({area:'thresholds',
+   reason:'Heuristic checks use tolerances, so smaller problems pass: grounding '+r3(o.groundTolerance??Math.max(0.005,0.01*(stats.bounds?.size[1]??0)))+' m; pivot edge within 5% of the footprint; faces pointing the wrong way only from 10% of a mesh\'s area; skin patches only from 3 vertices bound 100% to a joint more than twice as far as the joints around them.',
+   enable:'Pass expectations as options (expectSize, height, maxTriangles, ...) to check exact numbers.'});
+  const counts={errors,warnings:warnings.length-errors,info:info.length};
+  return {...outcome({ok:errors===0,checked,unchecked,warnings}),warnings,info,counts,coverage:coverageLine(counts,unchecked),
    stats,budget:{profile,explicit:explicit||own.size>0,limits},...extra};
  };
  const model=readGlbModel(glb,o.resources);
@@ -567,6 +720,12 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
   const off=Math.hypot(cx,cz);
   if(out>0)add('PIVOT_OUTSIDE_FOOTPRINT','warning','$origin','The origin is '+r3(off)+' m from the footprint center, outside the asset\'s footprint (x '+r3(box.min[0])+'..'+r3(box.max[0])+', z '+r3(box.min[2])+'..'+r3(box.max[2])+'). Engines place, rotate and snap props by their origin, so it lands offset.',
    'Set the origin to the base center (Blender: Origin to Geometry, then move it to the bottom) and apply, or move the mesh by '+[-cx,0,-cz].map(r3).join(', ')+'.',{value:[r3(cx),r3(cz)],limit:'inside footprint'});
+  else if(o.pivot!=='center'&&edgeOf(box,size)){
+   // Inside the footprint but on its edge or corner: the usual mark of an exporter that put the origin at a bounding-box corner.
+   const e=edgeOf(box,size)!;
+   add('PIVOT_AT_EDGE','warning','$origin','The origin is on the '+e.where+' of the footprint (x '+r3(box.min[0])+'..'+r3(box.max[0])+', z '+r3(box.min[2])+'..'+r3(box.max[2])+'; within '+r3(e.margin)+' m of '+(e.corner?'two edges':'an edge')+'), not under the asset. Engines place, rotate and snap props by their origin, so it rotates around that '+(e.corner?'corner':'edge')+' and lands offset.',
+    'Set the origin to the base center (move the mesh by '+[-cx,0,-cz].map(r3).join(', ')+') and apply. If the edge pivot is deliberate (a door or lid hinge, a wall-mounted prop), audit with pivot any (--pivot any).',{value:[r3(cx),r3(cz)],limit:'more than '+r3(e.margin)+' m inside every footprint edge'});
+  }
   else if(o.pivot==='center'&&off>Math.max(0.01,0.05*Math.max(size[0],size[2])))add('PIVOT_OFF_CENTER','warning','$origin','The origin is '+r3(off)+' m from the footprint center ('+r3(cx)+', '+r3(cz)+').',
    'Move the mesh by '+[-cx,0,-cz].map(r3).join(', ')+' so the origin sits at the base center.',{value:r3(off),limit:r3(Math.max(0.01,0.05*Math.max(size[0],size[2])))});
  }
@@ -594,6 +753,7 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
  const skinned=inScene.filter(n=>n.skin!==undefined&&n.mesh!==undefined);
  if(skinned.length){
   checked.push('skin');
+  unchecked.push({area:'skin-deformation',reason:'Weights are read in the rest pose only: how the mesh deforms when clips play (joint collapse, volume loss, a part following the wrong bone) is not checked, except patches bound 100% to a far joint.',enable:'Play the clips (meshmint motion-preview) and look.'});
   arr('skins').forEach((s:any,si:number)=>{
    const joints=Array.isArray(s?.joints)?s.joints.length:0,name=s?.name??'skin '+si;
    over('BUDGET_JOINTS','joints',joints,'Skin "'+name+'" has {v} joints; the limit is {l}','Remove helper and twist bones that do not deform, or split the mesh.',{skin:name});
@@ -619,6 +779,17 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
   if(zero)add('SKIN_WEIGHTS_ZERO','error','$skins',zero+' skinned vertices have no weight at all. Engines collapse them to the origin or leave them behind when the skeleton moves.','Assign every vertex to at least one bone (Blender: Weight Paint, Normalize All; or parent with automatic weights).',{value:zero,limit:0});
   if(unnorm)add('SKIN_WEIGHTS_NOT_NORMALIZED','error','$skins',unnorm+' skinned vertices have weights that do not sum to 1 (worst '+r3(worstSum)+'). Engines that do not renormalize shrink or stretch those vertices when the skeleton moves.','Normalize all vertex weights (Blender: Weights > Normalize All) and re-export.',{value:unnorm,limit:0});
   over('BUDGET_INFLUENCES','influences',worstInf,'A vertex is weighted to {v} bones; the limit is {l}','Limit total bone influences per vertex (Blender: Weights > Limit Total) to '+limits.influences+'.');
+  // Vertices bound 100% to a joint far from them, in a patch surrounded by other joints' vertices: the mark of weights
+  // filled in with a default joint (usually the root) instead of the nearest bone. Read in the rest pose, per skinned primitive.
+  const islandSeen=new Set<string>();
+  for(const n of skinned)(arr('meshes')[n.mesh!].primitives??[]).forEach((p:any,pi:number)=>{
+   const key=n.mesh+':'+pi+':'+n.skin;if(islandSeen.has(key))return;islandSeen.add(key);
+   const d=model.draws.find(x=>x.node===n.index&&x.prim===pi),J=model.accessor(p.attributes?.JOINTS_0),W=model.accessor(p.attributes?.WEIGHTS_0),s=arr('skins')[n.skin!];
+   if(!d||!J||!W||J.n!==4||W.n!==4||J.count!==d.vertices||p.attributes.JOINTS_1!==undefined||!Array.isArray(s?.joints))return;
+   for(const f of skinIslands(d,J.data,W.data,s.joints.map((j:number)=>nodes[j]),nodes))
+    add(f.root?'SKIN_ROOT_BOUND':'SKIN_WEIGHT_ISLAND','warning','$meshes.'+(arr('meshes')[n.mesh!].name??n.mesh),f.vertices+' vertices of "'+(arr('meshes')[n.mesh!].name??n.mesh)+'" (around '+f.at.map(r3).join(', ')+') are weighted 100% to '+(f.root?'the root joint':'joint')+' "'+f.joint+'", '+r3(f.far)+' m away, while every vertex around them follows '+f.neighbours.slice(0,3).map(j=>'"'+j+'"').join(', ')+' ('+r3(f.near)+' m away). When the skeleton moves, that patch stays with "'+f.joint+'" and tears off.',
+     'Give those vertices the weights of their nearest weighted neighbours (or re-run automatic weights), not a default joint.',{where:{mesh:arr('meshes')[n.mesh!].name??String(n.mesh),joint:f.joint},value:f.vertices,limit:0});
+  });
   for(const [si,u] of usedJoints){
    const s=arr('skins')[si],idle=(s.joints as number[]).map((j,k)=>u.has(k)?-1:j).filter(j=>j>=0);
    if(idle.length)add('SKIN_UNUSED_JOINTS','info','$skins.'+(s.name??'#'+si),idle.length+' of '+s.joints.length+' joints of skin "'+(s.name??'#'+si)+'" deform no vertex: '+idle.slice(0,8).map(j=>nodes[j]?.name||'#'+j).join(', ')+(idle.length>8?', ...':'')+'. Often fine (roots, IK targets, sockets); each still costs a matrix per frame.',
@@ -669,9 +840,11 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
   }
  }
  // LODs.
- const chain:{level:number;source:string;draws:Draw[];begin?:number;end?:number|null;coverage?:number}[]=levels.map(L=>{
+ const partName=(n:MNode)=>n.name.replace(LOD_SUFFIX,'').replace(LOD_PREFIX,'');
+ const chain:{level:number;source:string;draws:Draw[];parts:string[];begin?:number;end?:number|null;coverage?:number}[]=levels.map(L=>{
   const meta=(inScene.find(n=>n.level===L&&n.lodSource==='meshmint')?.extras as any)?.meshmint;
   return {level:L,source:inScene.find(n=>n.level===L&&n.lodSource)?.lodSource??'name',draws:model.draws.filter(d=>nodes[d.node].render&&nodes[d.node].level===L),
+   parts:model.draws.filter(d=>nodes[d.node].render&&nodes[d.node].level===L).map(d=>partName(nodes[d.node])),
    ...(meta?{begin:meta.begin,end:meta.end}:{})};
  });
  // MSFT_screencoverage lives on the LOD0 node: one value per level.
@@ -679,17 +852,20 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
  if(msft)msft.extras.MSFT_screencoverage.forEach((c:number,i:number)=>{if(chain[i])chain[i].coverage=c;});
  const extra=(o.lods??[]).map((b,i)=>{const m=readGlbModel(b,o.resources);
   if(!('g' in m)){add('LOD_FILE_INVALID','error','$lods.'+(i+1),'LOD file '+(i+1)+': '+m.message,m.fix);return null;}
-  return {level:(chain.length?chain[chain.length-1].level:0)+i+1,source:'file '+(i+1),draws:m.draws.filter(d=>m.nodes[d.node].render)};});
- if(o.lods?.length&&!chain.length)chain.push({level:0,source:'file 0',draws:body});
+  return {level:(chain.length?chain[chain.length-1].level:0)+i+1,source:'file '+(i+1),draws:m.draws.filter(d=>m.nodes[d.node].render),parts:m.draws.filter(d=>m.nodes[d.node].render).map(d=>partName(m.nodes[d.node]))};});
+ if(o.lods?.length&&!chain.length)chain.push({level:0,source:'file 0',draws:body,parts:body.map(d=>partName(nodes[d.node]))});
  for(const e of extra)if(e)chain.push(e);
  let lodReport:AuditLod[]|undefined;
  if(chain.length>1){
   checked.push('lod-triangles');
   const views=o.silhouettes===false||model.compressed?undefined:LOD_VIEWS;
-  if(views)checked.push('lod-silhouettes');else unchecked.push({area:'lod-silhouettes',reason:model.compressed?'Geometry is compressed.':'silhouettes: false.'});
+  if(views)checked.push('lod-silhouettes','lod-parts');else unchecked.push({area:'lod-silhouettes',reason:model.compressed?'Geometry is compressed.':'silhouettes: false.'});
+  if(views)unchecked.push({area:'lod-detail',reason:'LOD outlines are compared at '+chain.slice(1).map((_,i)=>'LOD'+chain[i+1].level+' '+Math.max(24,96>>i)+' px').join(', ')+' from 8 yaws, 15 degrees up. A part counts as lost when at least 6 px and half of its own outline are gone, or when it has no namesake in the level; a smaller part, a part hidden inside the outline from every view, and colour or texture changes between levels are not compared.',
+   enable:'Preview each level next to LOD0 at the distance it switches in.'});
   const minIoU=o.lodMinIoU??0.85;
   // Level k is seen at about half the screen size of level k-1, so it is compared at that pixel size: 96 px for LOD1, 48 for LOD2, ...
   const ref=boundsOf(chain[0].draws),px=(i:number)=>Math.max(24,96>>(i-1)),refMasks=new Map<number,Uint8Array[]>();
+  const lost=new Map<number,{part?:string;pixels:number;partShare?:number;outline:number;view:string;size:number}>(),partMasks=new Map<number,{name:string;masks:Uint8Array[]}[]>();
   lodReport=chain.map((c,i)=>{
    const tris=c.draws.reduce((s,d)=>s+d.triangles,0),r:AuditLod={level:c.level,source:c.source,triangles:tris};
    if(c.begin!==undefined)r.begin=c.begin;if(c.end!==undefined)r.end=c.end;if(c.coverage!==undefined)r.coverage=c.coverage;
@@ -698,9 +874,42 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
     if(!refMasks.has(size))refMasks.set(size,silhouettes(chain[0].draws,ref,views,size));
     let worst=1,at='';masks.forEach((m,k)=>{const v=iou(refMasks.get(size)![k],m);if(v<worst){worst=v;at=views[k].id;}});
     r.iou=r4(worst);r.worstView=at||views![0].id;
+    // A part that is gone: LOD0 pixels more than a pixel from the level's outline (not an edge moved by decimation).
+    const refM=refMasks.get(size)!,found=masks.map((m,k)=>lostRegions(refM[k],m,size));
+    let big:{pixels:number;share:number;view:number}|undefined;
+    found.forEach(({regions,area},k)=>{const top=regions[0];if(top&&area&&(!big||top.pixels>big.pixels))big={pixels:top.pixels,share:top.pixels/area,view:k};});
+    r.lostPixels=big?.pixels??0;
+    if(big&&big.pixels>=LOD_PART_MIN_PX){
+     // Which LOD0 part (node; or material when LOD0 is one node) those pixels belong to, and how much of that part's own outline is gone.
+     if(!partMasks.has(size))partMasks.set(size,lodParts(chain[0].draws,nodes,arr('materials')).map(p=>({name:p.name,masks:silhouettes(p.draws,ref,views,size)})));
+     let best:{part:string;pixels:number;share:number;view:number}|undefined;
+     for(const p of partMasks.get(size)!)p.masks.forEach((pm,k)=>{
+      const lostMask=new Uint8Array(pm.length);for(const g of found[k].regions)for(const c of g.cells)lostMask[c]=1;
+      let own=0,gone=0;for(let q=0;q<pm.length;q++)if(pm[q]){own++;if(lostMask[q])gone++;}
+      if(own&&gone>=LOD_PART_MIN_PX&&gone/own>=LOD_PART_SHARE&&(!best||gone>best.pixels))best={part:p.name,pixels:gone,share:gone/own,view:k};
+     });
+     if(best)lost.set(i,{part:best.part,pixels:best.pixels,partShare:best.share,outline:best.pixels/found[best.view].area,view:views[best.view].id,size});
+     else if(big.share>=LOD_REGION_SHARE)lost.set(i,{pixels:big.pixels,outline:big.share,view:views[big.view].id,size});
+    }
    }
    return r;
   });
+  // Parts dropped by name: LOD0 parts with no namesake in the level, when the levels name their parts alike. Dropping some
+  // copies of a repeated part (rib-1, rib-3 of rib-0..7) thins it and is not counted; a unique part (a handle, a finial) is.
+  const stem=(n:string)=>n.replace(/[-_. ]?\d+$/,'');
+  const own=[...new Set(chain[0].parts.filter(Boolean))];
+  const dropped=new Map<number,{parts:string[];share:number}>();
+  for(let i=1;i<chain.length;i++){
+   const have=new Set(chain[i].parts),stems=new Set(chain[i].parts.map(stem));
+   if(own.length<2||own.filter(n=>have.has(n)).length*2<own.length)continue;
+   const gone=own.filter(n=>!have.has(n)&&!stems.has(stem(n)));
+   if(!gone.length)continue;
+   // How much of LOD0's outline went with them: their pixels more than 1 px from the level's outline, at 96 px, worst view.
+   let share=0;
+   if(views&&ref){const all=refMasks.get(96)??silhouettes(chain[0].draws,ref,views,96),lm=silhouettes(chain[i].draws,ref,views,96),pm=silhouettes(chain[0].draws.filter((d,k)=>gone.includes(chain[0].parts[k])),ref,views,96);
+    share=Math.max(0,...pm.map((m,k)=>{const {regions,area}=lostRegions(all[k],lm[k],96);let g=0;for(const r of regions)for(const c of r.cells)if(m[c])g++;return area?g/area:0;}));}
+   dropped.set(i,{parts:gone,share});
+  }
   for(let i=1;i<lodReport.length;i++){
    const a=lodReport[i-1],b=lodReport[i];
    if(b.level!==a.level+1)add('LOD_GAP','warning','$lods','LOD'+a.level+' is followed by LOD'+b.level+'; a level is missing.','Rename the levels to run LOD0, LOD1, LOD2 without gaps.',{value:[a.level,b.level]});
@@ -708,6 +917,18 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
     'Decimate LOD'+b.level+' below LOD'+a.level+' (typically 50% per level), or check that the levels are not swapped.',{where:{level:b.level},value:b.triangles,limit:a.triangles-1});
    if(b.iou!==undefined&&b.iou<minIoU)add('LOD_SILHOUETTE','warning','$lods.'+b.level,'LOD'+b.level+'\'s silhouette overlaps LOD0\'s by only '+b.iou+' (worst view: '+b.worstView+', 15 degrees up, '+px(i)+' px, about its size on screen when it switches in). The outline visibly pops when the level switches.',
     'Keep the outline when decimating (protect border edges, do not drop large parts), or move LOD'+b.level+' further away.',{where:{level:b.level},value:b.iou,limit:minIoU});
+   const drop=dropped.get(i),gone=lost.get(i);
+   if(drop||gone){
+    const share=Math.max(drop?.share??0,gone?.outline??0),parts=[...new Set([...(drop?.parts??[]),...(gone?.part?[gone.part]:[])])],many=parts.length>1;
+    add('LOD_PART_LOST',share>=LOD_PART_WARN_SHARE?'warning':'info','$lods.'+b.level,[
+     drop?'LOD'+b.level+' has no '+drop.parts.slice(0,8).map(n=>'"'+n+'"').join(', ')+(drop.parts.length>8?', ...':'')+' ('+(drop.parts.length>1?'parts':'a part')+' of LOD0 with no namesake in this level).':'',
+     gone?.part?'LOD'+b.level+' lost most of "'+gone.part+'": '+Math.round(gone.partShare!*100)+'% of its outline ('+gone.pixels+' px) is more than 1 px from LOD'+b.level+'\'s outline (view '+gone.view+', 15 degrees up, '+gone.size+' px).':
+     gone?'LOD'+b.level+' lost a piece of the outline: '+gone.pixels+' px in one region, more than 1 px from its outline (view '+gone.view+', 15 degrees up, '+gone.size+' px).':'',
+     share>=LOD_PART_WARN_SHARE?'That is '+Math.round(share*1000)/10+'% of LOD0\'s outline from that side: players see '+(many?'them':'it')+' vanish when the level switches in, even though the overall silhouette overlap may still pass.':
+      'That is '+Math.round(share*1000)/10+'% of LOD0\'s outline, likely unnoticeable at that distance; check that it was meant.'].filter(Boolean).join(' '),
+     parts.length?'Keep '+parts.map(n=>'"'+n+'"').join(', ')+' in LOD'+b.level+' (decimate, do not delete); if dropping '+(many?'them':'it')+' at this distance is intended, say so where you report the result.':'Keep the missing piece in LOD'+b.level+' (decimate it, do not delete it), or move LOD'+b.level+' further away.',
+     {where:{level:b.level,...(parts.length?{part:parts.join(',')}:{}),...(gone?{view:gone.view}:{})},value:r4(share),limit:LOD_PART_WARN_SHARE});
+   }
    if(a.begin!==undefined&&b.begin!==undefined&&!(b.begin>a.begin))add('LOD_RANGES_NOT_INCREASING','error','$lods.'+b.level,'LOD'+b.level+' begins at '+b.begin+' m, not after LOD'+a.level+' ('+a.begin+' m).','Give each level a larger switch distance than the one before.',{value:b.begin,limit:a.begin});
    if(a.end!==undefined&&a.end!==null&&b.begin!==undefined&&Math.abs(a.end-b.begin)>1e-6)add('LOD_RANGES_GAP','warning','$lods.'+b.level,'LOD'+a.level+' ends at '+a.end+' m but LOD'+b.level+' begins at '+b.begin+' m: the asset '+(a.end<b.begin?'disappears':'draws twice')+' in between.','Make each level begin where the previous one ends.',{value:[a.end,b.begin]});
    if(a.coverage!==undefined&&b.coverage!==undefined&&!(b.coverage<a.coverage))add('LOD_RANGES_NOT_INCREASING','error','$lods.'+b.level,'MSFT_screencoverage for LOD'+b.level+' ('+b.coverage+') is not below LOD'+a.level+' ('+a.coverage+').','List screen coverages in decreasing order.',{value:b.coverage,limit:a.coverage});
@@ -731,11 +952,18 @@ export function auditGlb(glb:Uint8Array,options:AuditOptions={}):AuditReport{
    if(invalid.length)add('ENGINE_NAME_CHANGED','warning','$nodes','Godot replaces . : @ / " % in node names, so '+invalid.slice(0,8).map(n=>'"'+n.name+'"').join(', ')+' import under other names; scripts and NodePaths that use them break.','Rename them with letters, digits, - and _ only.',{value:invalid.length});
    const SUFFIX=/[-$_](rigid|vehicle|wheel|navmesh|occ|occonly|noimp)\d*$/i;
    for(const n of named)if(SUFFIX.test(n.name))add('ENGINE_GODOT_SUFFIX','warning','$nodes.'+n.key,'Godot reads the end of "'+n.name+'" ('+n.name.match(SUFFIX)![0]+') as an import instruction and will not import it as a plain mesh.','Rename the node unless the instruction is intended.',{where:{node:n.key}});
+   for(const n of named)if(n.mesh!==undefined&&n.render&&!godotCollisionHint(n.name)&&GODOT_NEAR.test(n.name))add('ENGINE_HINT_NOT_RECOGNISED','warning','$nodes.'+n.key,'"'+n.name+'" looks like a collision mesh, but Godot reads collision only from a name that ends in -colonly, -convcolonly, -col or -convcol (or _colonly, ...; any case; trailing digits ignored). It imports "'+n.name+'" as a visible mesh with no collision.',
+    'Rename it "'+n.name.replace(GODOT_NEAR_TAIL,'')+'-colonly" (hidden collision) or "-convcolonly" (convex); or, if it is meant to be drawn, rename it so it does not look like a collider.',{where:{node:n.key}});
    for(const n of named)if((GODOT_HIDDEN.test(n.name)||GODOT_VISIBLE.test(n.name))&&n.mesh===undefined)add('ENGINE_COLLIDER_EMPTY','warning','$nodes.'+n.key,'"'+n.name+'" has a Godot collision suffix but no mesh, so Godot makes no shape from it.','Put the suffix on the mesh object itself.',{where:{node:n.key}});
    if(arr('extensionsRequired').includes('KHR_draco_mesh_compression'))add('ENGINE_EXTENSION_UNSUPPORTED','error','$extensionsRequired','The file requires KHR_draco_mesh_compression, which Godot 4\'s glTF importer does not decode.','Export without Draco compression for Godot.');
   }
   if(e==='unreal'){
    const renderNames=new Set([...inScene.filter(n=>n.render&&n.mesh!==undefined).flatMap(n=>[n.name,arr('meshes')[n.mesh!]?.name])].filter(Boolean));
+   for(const n of named)if(n.mesh!==undefined&&n.collider!=='unreal'&&UNREAL_NEAR.test(n.name)){
+    const exact=/^(UBX|UCX|USP|UCP)[-. ]/.test(n.name)||/^(UBX|UCX|USP|UCP)[A-Za-z0-9]/.test(n.name);
+    add('ENGINE_HINT_NOT_RECOGNISED','warning','$nodes.'+n.key,'"'+n.name+'" looks like an Unreal collision mesh, but '+(exact?'Unreal reads collision only from the prefixes UCX_, UBX_, USP_ and UCP_ followed by an underscore, so it imports this as a visible mesh.':'the documented prefixes are upper case (UCX_, UBX_, USP_, UCP_); importers that compare them case-sensitively import this as a visible mesh.'),
+     'Rename it "'+n.name.slice(0,3).toUpperCase()+'_'+n.name.slice(3).replace(/^[-_. ]/,'')+'" (the rest being the render mesh\'s exact name and _00).',{where:{node:n.key}});
+   }
    for(const n of inScene.filter(n=>n.collider==='unreal')){
     const target=n.name.replace(UNREAL,'').replace(/_\d+$/,'');
     if(!renderNames.has(target))add('ENGINE_COLLIDER_NAME','warning','$nodes.'+n.key,'Unreal attaches "'+n.name+'" to a static mesh named "'+target+'", and there is none (render meshes: '+[...renderNames].slice(0,6).join(', ')+'). It imports as a visible mesh or is dropped.',

@@ -30,7 +30,10 @@ Blender, an artist), call `audit` on the result before you report it done:
   empty, overlapping frames, pivots and the ground row across frames.
 
 `ok: false` means an error-level finding. Fix each one, or stop and say why
-it is intended. Every finding carries a `fix`. Read warnings too.
+it is intended. Every finding carries a `fix`. Read warnings too. A clean
+audit is not proof the asset is right: `unchecked` (and the `coverage`
+line) lists what it did not verify, always including how it looks and the
+task's own requirements. Check every requirement of the task yourself.
 `docs` topic `audit` lists every code and threshold.
 
 ## The loop

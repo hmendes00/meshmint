@@ -1,4 +1,4 @@
-import {AuditInputError,boundsOf,iou,materialTextures,readGlbModel,silhouettes,type AuditFinding,type Box,type GlbModel,type SilhouetteView} from './audit.js';
+import {AuditInputError,coverageLine,boundsOf,iou,materialTextures,readGlbModel,silhouettes,type AuditFinding,type Box,type GlbModel,type SilhouetteView} from './audit.js';
 import {outcome,type Unchecked} from './outcome.js';
 import type {V3} from './types.js';
 
@@ -25,6 +25,8 @@ export type DiffCategory='nodes'|'transforms'|'geometry'|'triangles'|'materials'
 export type DiffChange={code:string;category:DiffCategory;where:Record<string,string>;message:string;before?:unknown;after?:unknown;allowed:boolean;allowWith:string};
 type Side={triangles:number;nodes:number;materials:number;animations:number;bounds:{min:V3;max:V3;size:V3}|null};
 export type DiffReport=ReturnType<typeof outcome>&{warnings:AuditFinding[];changes:DiffChange[];summary:{before:Side;after:Side};
+ /** One line for people: what was found, and what was not verified. */
+ coverage:string;
  silhouettes?:{view:string;iou:number;changedPixels:number}[]};
 
 const CATEGORIES:DiffCategory[]=['nodes','transforms','geometry','triangles','materials','extras','animations','skins','silhouette'];
@@ -120,7 +122,12 @@ export function diffGlb(before:Uint8Array,after:Uint8Array,options:DiffOptions={
  const side=(d:ReturnType<typeof describe>|undefined):Side=>{const b=d&&boundsOf(d.body);return {triangles:d?d.body.reduce((s,x)=>s+x.triangles,0):0,nodes:d?.nodes.size??0,materials:d?.materials.size??0,animations:d?.animations.size??0,
   bounds:b?{min:v3r(b.min),max:v3r(b.max),size:v3r([0,1,2].map(k=>b.max[k]-b.min[k]))}:null};};
  const summary={before:side(A),after:side(B)};
- if(!A||!B)return {...outcome({ok:false,checked,unchecked,warnings:findings}),warnings:findings,changes:[],summary};
+ const NOT_JUDGED=[
+  {area:'allowed-changes',reason:'Changes covered by allow pass without being judged: whether they are the changes the task asked for, and look right, is not checked.',enable:'Preview the revised asset and compare it with the request.'},
+  {area:'asset-checks',reason:'Diff only compares the two files; it does not audit the revised one (scale, pivot, normals, budgets, colliders, LODs, skin weights).',enable:'Also run audit on the revised file.'},
+ ];
+ const counts=(f:AuditFinding[])=>{const e=f.filter(x=>x.severity==='error').length;return {errors:e,warnings:f.length-e};};
+ if(!A||!B){unchecked.push(...NOT_JUDGED);return {...outcome({ok:false,checked,unchecked,warnings:findings}),warnings:findings,changes:[],summary,coverage:coverageLine(counts(findings),unchecked)};}
  const changes:DiffChange[]=[];
  const pathMatch=(path:string|undefined)=>!!path&&path.split('/').some(seg=>nodePats.some(p=>p.test(seg)));
  const push=(code:string,category:DiffCategory,where:Record<string,string>,message:string,before?:unknown,after?:unknown,paths:string[]=[])=>{
@@ -204,6 +211,7 @@ export function diffGlb(before:Uint8Array,after:Uint8Array,options:DiffOptions={
    const box:Box={min:[0,1,2].map(k=>Math.min(ba?.min[k]??Infinity,bb?.min[k]??Infinity)) as unknown as V3,max:[0,1,2].map(k=>Math.max(ba?.max[k]??-Infinity,bb?.max[k]??-Infinity)) as unknown as V3};
    const views:SilhouetteView[]=[{id:'front',yaw:0,elevation:0},{id:'side',yaw:90,elevation:0},{id:'top',yaw:0,elevation:90},{id:'iso',yaw:45,elevation:35.264}];
    const ma=silhouettes(da,box,views,128),mb=silhouettes(db,box,views,128),min=o.minIoU??0.995;
+   unchecked.push({area:'silhouette-detail',reason:'Silhouettes are compared at 128 px from front, side, top and iso (one pixel is about '+r4(Math.hypot(...[0,1,2].map(k=>box.max[k]-box.min[k]))*1.05/128)+' m here), with IoU '+min+' per view. Smaller outline changes, and changes hidden inside the outline from all four views, are caught only by the per-node bounds and geometry checks.'});
    sil=views.map((v,i)=>{let c=0;for(let k=0;k<ma[i].length;k++)if(ma[i][k]!==mb[i][k])c++;return {view:v.id,iou:r4(iou(ma[i],mb[i])),changedPixels:c};});
    const worse=sil.filter(s=>s.iou<min);
    if(worse.length)push('SILHOUETTE_CHANGED','silhouette',{view:worse.map(s=>s.view).join(',')},'The silhouette'+(nodePats.length?' without the allowed nodes':'')+' changed: '+worse.map(s=>s.view+' IoU '+s.iou+' ('+s.changedPixels+' of 16384 px)').join(', ')+'.',
@@ -213,5 +221,6 @@ export function diffGlb(before:Uint8Array,after:Uint8Array,options:DiffOptions={
  for(const c of changes)if(!c.allowed)findings.push({code:'UNEXPECTED_CHANGE',severity:'error',path:'$changes.'+changes.indexOf(c),message:c.code+': '+c.message,
   fix:'Revert it if it was not meant to change; if it was, declare it with --allow '+c.allowWith+(c.allowWith!==c.category?' (or '+c.category+')':'')+'.',where:{change:c.code,...c.where}});
  const errors=findings.filter(f=>f.severity==='error').length;
- return {...outcome({ok:errors===0,checked,unchecked,warnings:findings}),warnings:findings,changes,summary,...(sil?{silhouettes:sil}:{})};
+ unchecked.push(...NOT_JUDGED);
+ return {...outcome({ok:errors===0,checked,unchecked,warnings:findings}),warnings:findings,changes,summary,coverage:coverageLine(counts(findings),unchecked),...(sil?{silhouettes:sil}:{})};
 }

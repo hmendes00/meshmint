@@ -232,6 +232,11 @@ test('CLI and MCP: audit exits 1 on errors; audit-diff and audit-sprites print t
  await writeFile(join(dir,'sheet.json'),JSON.stringify({frames:{'idle.png':{frame:{x:0,y:0,w:16,h:16},pivot:{x:0.5,y:0.75}}},meta:{app:'test',size:{w:16,h:16}}}));
  const s=run('audit-sprites',join(dir,'sheet.png'),join(dir,'sheet.json'));
  assert.equal(s.status,0,s.stderr);assert.equal(JSON.parse(s.stdout).format,'texturepacker');
+ // The last stderr line says what was found and what was not verified; it never reads as "the asset is correct".
+ const last=x=>x.stderr.trim().split('\n').at(-1);
+ assert.match(last(s),/^No problems found in the checks run\. Not verified: .*frame-content.*A clean audit is not proof/);
+ assert.match(last(r),/^1 error and 1 warning in the checks run\. Not verified: .*visual-quality, task-requirements/);
+ assert.match(last(d),/^No problems found in the checks run\. Not verified: .*allowed-changes/);
  const bad=run('audit',join(dir,'crate.glb'),'--max-tris','5');
  assert.equal(bad.status,1);assert.equal(JSON.parse(bad.stderr).diagnostics[0].code,'AUDIT_INPUT');
  const rpc=(id,name,args)=>JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}});
@@ -240,5 +245,56 @@ test('CLI and MCP: audit exits 1 on errors; audit-diff and audit-sprites print t
  const out=new Map(m.stdout.trim().split('\n').map(l=>{const x=JSON.parse(l);return [x.id,x.result];}));
  assert.equal(out.get(1).isError,true);assert.equal(out.get(1).structuredContent.warnings[0].code,'HEIGHT_OUT_OF_RANGE');
  assert.equal(out.get(2).isError,false);assert.equal(out.get(3).structuredContent.frames,1);
+ assert.match(out.get(2).structuredContent.coverage,/Not verified: .*silhouette-detail/);
  assert.deepEqual([out.get(4).structuredContent.diagnostics[0].code,out.get(4).structuredContent.diagnostics[0].path],['AUDIT_INPUT','$args.options.height']);
+});
+
+test('LOD parts: a dropped handle is caught though the overall silhouette passes; a kept one is not',()=>{
+ const jug=(handle,sides)=>boxes([['Body',[0.24,0.28,sides??0.24],[0,0.14,0]],...(handle?[['Handle',[0.08,0.16,0.02],[0.15,0.15,0]]]:[])]);
+ const r=auditGlb(jug(true),{lods:[jug(false)]});
+ assert.ok(r.lods[1].iou>0.85,'the overall overlap alone passes: '+r.lods[1].iou);
+ const f=find(r,'LOD_PART_LOST');assert.equal(f.severity,'warning');assert.equal(f.where.part,'Handle');assert.match(f.message,/no "Handle"/);
+ assert.ok(r.checked.includes('lod-parts'));assert.match(r.unchecked.find(u=>u.area==='lod-detail').reason,/96 px/);
+ assert.ok(!codes(auditGlb(jug(true),{lods:[jug(true,0.23)]})).includes('LOD_PART_LOST'));
+});
+
+test('pivot on the footprint edge, flipped normals and inside-out meshes',()=>{
+ const corner=auditGlb(boxes([['Crate',[0.8,0.6,0.8],[0.4,0.3,0.4]]]));
+ assert.equal(find(corner,'PIVOT_AT_EDGE').severity,'warning');assert.match(find(corner,'PIVOT_AT_EDGE').message,/corner/);assert.match(find(corner,'PIVOT_AT_EDGE').fix,/--pivot any/);
+ assert.ok(!codes(auditGlb(boxes([['Door',[0.8,2,0.05],[0.4,1,0]]]),{pivot:'any'})).includes('PIVOT_AT_EDGE'));
+ const box=(flipNormals,flipWinding,doubleSided=false)=>handGlb(acc=>{const b=boxArrays([1,1,1],[0,0.5,0]);
+  if(flipNormals)b.normals.forEach((x,i)=>b.normals[i]=-x);
+  if(flipWinding)for(let t=0;t<b.indices.length;t+=3)[b.indices[t+1],b.indices[t+2]]=[b.indices[t+2],b.indices[t+1]];
+  return {scene:0,scenes:[{nodes:[0]}],nodes:[{name:'Box',mesh:0}],materials:[{name:'M',doubleSided}],
+   meshes:[{name:'Box',primitives:[{attributes:{POSITION:acc(b.positions,'VEC3'),NORMAL:acc(b.normals,'VEC3')},indices:acc(b.indices,'SCALAR'),material:0}]}]};});
+ assert.deepEqual(codes(auditGlb(box(false,false))),[]);
+ const lit=find(auditGlb(box(true,false)),'NORMALS_FLIPPED');assert.equal(lit.value,1);assert.match(lit.message,/against its triangle winding/);
+ assert.match(find(auditGlb(box(true,true)),'NORMALS_FLIPPED').message,/inside out/);
+ assert.deepEqual(codes(auditGlb(box(true,true,true))),[],'double-sided: an inward winding draws anyway');
+});
+
+test('engine look-alike names: Godot collision words it does not read, Unreal prefixes with the wrong separator',()=>{
+ const kiosk=name=>boxes([['Roof',[1.2,0.1,0.8],[0,0.05,0]],[name,[1.2,0.1,0.8],[0,0.05,0],{normals:false}]]);
+ const bad=find(auditGlb(kiosk('Roof-collision'),{engine:'godot'}),'ENGINE_HINT_NOT_RECOGNISED');
+ assert.equal(bad.severity,'warning');assert.match(bad.fix,/"Roof-colonly"/);
+ // Godot reads _colonly (and any case) as well as -colonly; a collision-only mesh needs no normals.
+ for(const name of ['Roof_colonly','Roof-ColOnly','Roof-colonly'])assert.deepEqual(codes(auditGlb(kiosk(name),{engine:'godot'})),[],name);
+ assert.ok(codes(auditGlb(kiosk('UCX-Roof'),{engine:'unreal'})).includes('ENGINE_HINT_NOT_RECOGNISED'));
+ assert.ok(!codes(auditGlb(kiosk('Column'),{engine:'godot'})).includes('ENGINE_HINT_NOT_RECOGNISED'));
+});
+
+test('skins: a patch bound 100% to the far root joint is SKIN_ROOT_BOUND; nearest-joint weights are clean',()=>{
+ // A square tube, rings at y = 0..3, joints Root (y 0), Mid (y 1), Tip (y 2); the top ring is weighted to rootOrTip.
+ const tube=top=>handGlb(acc=>{
+  const p=[],j=[],w=[],idx=[];
+  for(let y=0;y<=3;y++)for(const [x,z] of [[-.1,-.1],[.1,-.1],[.1,.1],[-.1,.1]]){p.push(x,y,z);j.push(y===3?top:Math.min(y,2),0,0,0);w.push(1,0,0,0);}
+  for(let y=0;y<3;y++)for(let k=0;k<4;k++){const a=y*4+k,b=y*4+(k+1)%4;idx.push(a,b,b+4,a,b+4,a+4);}
+  return {scene:0,scenes:[{nodes:[0,1]}],nodes:[{name:'Tube',mesh:0,skin:0},{name:'Root',children:[2]},{name:'Mid',translation:[0,1,0],children:[3]},{name:'Tip',translation:[0,1,0]}],
+   skins:[{name:'Rig',joints:[1,2,3],inverseBindMatrices:acc(new Float32Array([0,1,2].flatMap(y=>[1,0,0,0,0,1,0,0,0,0,1,0,0,-y,0,1])),'MAT4')}],
+   meshes:[{name:'Tube',primitives:[{attributes:{POSITION:acc(new Float32Array(p),'VEC3'),JOINTS_0:acc(new Uint8Array(j),'VEC4'),WEIGHTS_0:acc(new Float32Array(w),'VEC4')},indices:acc(new Uint16Array(idx),'SCALAR')}]}]};
+ });
+ const r=auditGlb(tube(0),{ground:'none',pivot:'any'});
+ const f=find(r,'SKIN_ROOT_BOUND');assert.equal(f.severity,'warning');assert.equal(f.value,4);assert.equal(f.where.joint,'Root');assert.match(f.message,/"Tip"/);
+ assert.ok(!codes(auditGlb(tube(2),{ground:'none',pivot:'any'})).some(c=>c.startsWith('SKIN_ROOT')||c==='SKIN_WEIGHT_ISLAND'));
+ assert.ok(r.unchecked.some(u=>u.area==='skin-deformation'));
 });

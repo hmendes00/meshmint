@@ -100,7 +100,9 @@ reports every change between two GLBs. Each change that `--allow` does not
 cover is an `UNEXPECTED_CHANGE` error.
 `node cli.mjs audit-sprites sheet.png manifest.json` checks frames, clipping,
 pivots and the ground row of a sprite sheet (MeshMint, TexturePacker or
-generic manifests). Run them after every asset change. See
+generic manifests). Run them after every asset change. The last stderr
+line of each says what was found and what was not verified; a clean audit
+is not proof the asset is right, so also check the task's own requirements. See
 [the audit guide](../examples/AUDIT.md) for codes and default thresholds.
 
 ## Constraint-aware revision

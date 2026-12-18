@@ -4,6 +4,31 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+The audit closes blind spots found by the checker benchmark and says what it
+did not verify. Existing codes keep their meaning; GLB bytes are unchanged.
+
+- New audit codes (warnings unless noted): `LOD_PART_LOST` (a level loses a
+  part of LOD0 while the overall silhouette still passes; info when under 2%
+  of the outline), `PIVOT_AT_EDGE` (origin on a footprint edge or corner;
+  `--pivot any` for hinges), `NORMALS_FLIPPED` (normals against the
+  winding, or a closed mesh wound inside out), `ENGINE_HINT_NOT_RECOGNISED`
+  (collider-like names Godot or Unreal import as visible meshes),
+  `SKIN_ROOT_BOUND` and `SKIN_WEIGHT_ISLAND` (a patch weighted 100% to a far
+  joint). Files that passed before can now report these.
+- `NORMALS_MISSING` is no longer reported for collision-only meshes.
+- Every `auditGlb`, `diffGlb` and `auditSpriteSheet` report has a new
+  `coverage` string, and `unchecked` always lists what was not verified
+  (`visual-quality`, `task-requirements`, `thresholds`, `lod-detail`,
+  `skin-deformation`; diff: `allowed-changes`, `asset-checks`,
+  `silhouette-detail`; sprites: `frame-content`, `task-requirements`).
+  `checked` gains `lod-parts`. `lods[].lostPixels` is new.
+- The `audit`, `audit-diff` and `audit-sprites` CLI commands print the
+  `coverage` line as plain text after the JSON finding lines on stderr.
+- Also exported from `dist/audit.js`: `lostRegions`, `skinIslands`,
+  `coverageLine`, `GLB_NOT_JUDGED`.
+
 ## 0.94.0
 
 Audit any GLB or sprite sheet, however it was made. Additive: existing

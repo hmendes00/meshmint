@@ -1,4 +1,4 @@
-import {AuditInputError,type AuditFinding,type AuditSeverity} from './audit.js';
+import {AuditInputError,coverageLine,type AuditFinding,type AuditSeverity} from './audit.js';
 import {outcome,type Unchecked} from './outcome.js';
 
 /**
@@ -18,6 +18,8 @@ export type SpriteAuditOptions={
 };
 export type SpriteFrame={id:string;group:string;rect:[number,number,number,number];size:[number,number];offset:[number,number];pivot?:[number,number];alphaBounds?:[number,number,number,number]};
 export type SpriteAuditReport=ReturnType<typeof outcome>&{warnings:AuditFinding[];info:AuditFinding[];counts:{errors:number;warnings:number;info:number};
+ /** One line for people: what was found, and what was not verified. */
+ coverage:string;
  format:string;sheet:{width:number;height:number};frames:number;
  groups:{group:string;frames:number;groundRow:[number,number]|null;empty:number}[]};
 type Pixels={width:number;height:number;rgba:Uint8Array};
@@ -140,5 +142,8 @@ export function auditSpriteSheet(sheet:Pixels,manifest:unknown,options:SpriteAud
  const order2:Record<AuditSeverity,number>={error:0,warning:1,info:2};
  const all=findings.map(f=>o.strict&&f.severity==='warning'?{...f,severity:'error' as const}:f).sort((a,b)=>order2[a.severity]-order2[b.severity]);
  const warnings=all.filter(f=>f.severity!=='info'),info=all.filter(f=>f.severity==='info'),errors=all.filter(f=>f.severity==='error').length;
- return {...outcome({ok:errors===0,checked,unchecked,warnings}),warnings,info,counts:{errors,warnings:warnings.length-errors,info:info.length},format,sheet:{width:W,height:H},frames:frames.length,groups};
+ unchecked.push({area:'frame-content',reason:'What the frames show is not judged: pose, art, direction order, animation timing and whether a frame belongs to its clip. Pixels count as content from alpha '+A+'; the ground row may move '+tolerance+' px.',enable:'Look at the sheet, or play the clip in the engine.'},
+  {area:'task-requirements',reason:'Frame count, frame size, clip names and directions are not checked against what the task asked for.',enable:'Check them against the request yourself.'});
+ const counts={errors,warnings:warnings.length-errors,info:info.length};
+ return {...outcome({ok:errors===0,checked,unchecked,warnings}),warnings,info,counts,coverage:coverageLine(counts,unchecked),format,sheet:{width:W,height:H},frames:frames.length,groups};
 }

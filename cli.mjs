@@ -29,6 +29,8 @@ try{
   const {auditCommand}=await import('./audit/command.mjs');
   const report=await auditCommand(args[0],args.slice(1));
   for(const w of report.warnings??[])console.error(JSON.stringify({code:w.code,severity:w.severity??'warning',path:w.path,message:w.message}));
+  // The last stderr line, for people: what was found and what was not verified.
+  if(report.coverage)console.error(report.coverage);
   console.log(JSON.stringify(report));if(!report.ok)process.exitCode=1;
  }
  else if(!rest.length||rest[0]==='--help'||rest[0]==='-h'){console.log(usage+'\n\nFor ink sprites, start with examples/INK-NPC.md; for sprites in every direction at a game camera, examples/SPRITE-DIRECTIONS.md. For character revisions, start with examples/CHARACTER-WORKFLOW.md.\nCommand errors: JSON diagnostics on stderr. Completed checks: reports on stdout.');if(!rest.length)process.exitCode=2}
