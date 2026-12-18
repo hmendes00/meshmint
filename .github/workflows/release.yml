@@ -1,4 +1,5 @@
-# Release whatever version package.json carries, once: when that version is not on npm yet, test,
+# Runs on every push to main, so it is also the CI. Releases whatever version package.json
+# carries, once: when that version is not on npm yet, test,
 # package and publish it there; when it has no GitHub release yet, tag and release it with that
 # version's section of MIGRATION.md. Every run builds, tests and packages, so a change to this
 # workflow is checked even when there is nothing to publish.
@@ -10,7 +11,6 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [package.json, .github/workflows/release.yml]
   workflow_dispatch:
 
 permissions:
