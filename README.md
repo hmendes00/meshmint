@@ -30,6 +30,7 @@ The second command produces `model.glb`, `report.json`, and orthographic SVG vie
 | A named sculpt edit with untouched 3D zones | [Sculpt revision](examples/SCULPT-REVISION.md) |
 | Checking visible art against a play opening | [Mesh clearance](examples/MESH-CLEARANCE.md) |
 | A cross-kit opening change with fixed connectors | [Kit release](examples/KIT-RELEASE.md) |
+| "Widen this as much as the budget allows" in one call, with checks | [Constraint-aware revision](examples/REVISE.md) |
 | Live bone targets, contacts, and release baked into a game clip | [Complex rig authoring](examples/COMPLEX-RIG.md) |
 | A new character or an existing atlas for a cast | [NPC profiles](examples/NPC-PROFILE.md) |
 | A side-view character atlas | [Ink NPC guide](examples/INK-NPC.md) |

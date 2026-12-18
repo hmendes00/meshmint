@@ -32,6 +32,9 @@ a new build, never an edit of the exported file.
    A pass covers only what `checked` lists; read `unchecked` and `warnings`.
 6. **Revise.** Edit the recipe file (or use `patch` for named part, palette
    and face edits), build to a new output, preview again. Repeat from 3.
+   When the request is a size under constraints ("as wide as the budget
+   allows", "just enough for a 1.3 m cart", "without moving the floor or
+   sockets"), use `revise` instead of guessing numbers: see below.
 
 ## Updating an existing asset
 
@@ -42,6 +45,28 @@ a new build, never an edit of the exported file.
   `materials-only` (only colors and textures may change).
 - For a recolor of one part, give it its own palette entry. Changing a shared
   entry recolors every part that uses it.
+
+## Revising within constraints
+
+`revise` searches named numeric knobs and returns the best build that passes
+every check, with the requirement that stopped each knob.
+
+1. Find the knobs. If the recipe has a `knobs` block, use it. Otherwise
+   `inspect` for part ids and sizes and pass `request.knobs`: each knob has a
+   `range`, a `step` and bindings `{part, field, scale?, offset?, round?}`
+   that write `offset + scale × value` into fields such as `size.0`, `at.0`
+   or `collider.box.0`. Move paired parts with opposite scales, and move
+   colliders with the art they cover.
+2. Say what to change: `change: [{knob, toward: "+"}]` for "as much as
+   allowed", `until: "pass"` for "just enough", or `target` for a value.
+3. Say what must stay (`keep`: `sockets: true`, `floor: true`, `bounds`,
+   `parts`, `regions`, `profile`) and what must hold (`require`: `clearance`
+   zones, `budget`, `kit`). The recipe's own budget always applies.
+4. Call `revise` with `preview: true` and `out`, then look at the image:
+   before on the left, after on the right. Read `limits` (why each knob
+   stopped) and `checked`. With `ok: false`, `blocking` says which
+   requirements conflict and where; report that instead of forcing a change.
+   See `docs` topic `revise`.
 
 ## LODs
 

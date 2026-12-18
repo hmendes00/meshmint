@@ -1,3 +1,4 @@
+import type {Knobs} from './knobs.js';
 export type V2 = readonly [number, number];
 export type V3 = readonly [number, number, number];
 export type Q = readonly [number, number, number, number];
@@ -79,6 +80,8 @@ export type Recipe = {
   /** Shift exported roots so the center of the footprint sits at [0,0,0]. */
   ground?:boolean;
   budget?:Budget;
+  /** Named numeric parameters for reviseAsset. Validated against the parts they write; never read for geometry. */
+  knobs?:Knobs;
 };
 export type Bounds = {min:V3; max:V3; size:V3};
 export type Diagnostic = {code:string; path:string; message:string; severity:'error'|'warning'};

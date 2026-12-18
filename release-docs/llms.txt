@@ -24,6 +24,8 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - examples/SCULPT-REVISION.md: patch named brushes and validate protected exported triangles
 - examples/MESH-CLEARANCE.md: check play opening boxes against actual visual triangles before handoff
 
+- examples/REVISE.md: `revise` searches named recipe knobs for the best change that keeps sockets, floor and bounds and meets clearance, budget and kit requirements; names the limiting check per knob
+
 - examples/KIT-RELEASE.md and examples/ASSET-FIT.md: apply and verify one bounded fit across a modular kit or audit externally edited GLBs using the same profile
 
 - examples/FORM-BUILD.md with RUIN-ARCH.md and CORAL-GROWTH.md: authored structural silhouettes, radial masonry, branching forms, protected part edits, and fused coral without a generated script

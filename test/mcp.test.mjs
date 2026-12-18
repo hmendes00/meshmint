@@ -79,7 +79,7 @@ test('handshake negotiates the protocol version and answers ping',async()=>{
 
 test('tools/list: a small tool set, each with a description and a valid input schema',async()=>{
  const {tools}=(await server.request('tools/list')).result;
- assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','preview','patch','lod','check']);
+ assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','preview','patch','lod','check','revise']);
  const types=['object','array','string','number','integer','boolean'];
  const walk=(s,path)=>{
   if(s.type!==undefined)assert.ok(types.includes(s.type),path+' type');
@@ -186,6 +186,27 @@ test('patch, lod, checks and docs',async()=>{
  assert.match((await server.call('docs',{topic:'skill'})).content[0].text,/^---\nname: meshmint/);
  assert.match((await server.call('docs',{topic:'schema',entry:'lathe'})).content[0].text,/"profile"/);
  refused(await server.call('docs',{topic:'nope'}),'DOCS_UNKNOWN');
+});
+
+test('revise searches knobs in one call: the new recipe, the limiting check and a before/after image',async()=>{
+ await copyFile(fileURLToPath(new URL('../examples/kit-door.json',import.meta.url)),join(root,'kit-door.json'));
+ await copyFile(fileURLToPath(new URL('../examples/kit-door-revise.json',import.meta.url)),join(root,'kit-door-revise.json'));
+ const r=await server.call('revise',{recipe:'kit-door.json',requestFile:'kit-door-revise.json',preview:true,size:96,out:'wider-1'});
+ const v=structured(r);
+ assert.equal(v.ok,true);assert.deepEqual(v.best.values,{opening:1.59});
+ assert.equal(v.limits[0].message,"opening 1.6 exceeds the recipe's triangles budget 340 (404)");
+ assert.match(r.content[0].text,/opening 0\.9 → 1\.59/);
+ const image=r.content.find(c=>c.type==='image'),png=decodePng(Buffer.from(image.data,'base64'));
+ assert.ok(png.width>2*96&&png.height>96);
+ assert.deepEqual((await readdir(join(root,'wider-1'))).sort(),['after.png','before.png','compare.png','model.glb','recipe.json','report.json']);
+ assert.equal(JSON.parse(await readFile(join(root,'wider-1','recipe.json'),'utf8')).parts[2].size[0],1.59);
+ // Inline request on a recipe without knobs, no output: the recipe comes back in the result.
+ const inline=structured(await server.call('revise',{recipe:'lantern.json',request:{knobs:{lift:{range:[0,.2],step:.01,bind:[{part:'pedestal',field:'at.1'}]}},change:[{knob:'lift',target:.1}]}}));
+ assert.equal(inline.ok,true);assert.equal(inline.recipe.parts.find(p=>p.id==='pedestal').at[1],.1);
+ refused(await server.call('revise',{recipe:'kit-door.json',request:{change:[{knob:'opening',toward:'+'}]},out:'wider-1'}),'OUTPUT_EXISTS');
+ refused(await server.call('revise',{recipe:'kit-door.json',request:{change:[{knob:'nope',toward:'+'}]}}),'KNOB_UNKNOWN');
+ refused(await server.call('revise',{recipe:'kit-door.json'}),'ARGUMENT');
+ assert.match((await server.call('docs',{topic:'revise'})).content[0].text,/knobs/);
 });
 
 test('protocol errors: unknown method, unknown tool, malformed JSON',async()=>{

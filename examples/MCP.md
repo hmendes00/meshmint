@@ -1,7 +1,7 @@
 # Use MeshMint from an agent through MCP
 
 `node cli.mjs mcp` starts a Model Context Protocol server on stdio. An agent
-host such as Claude Code or Cursor launches it and gets seven tools: it can
+host such as Claude Code or Cursor launches it and gets eight tools: it can
 build, look at and check assets without reading the CLI docs first. The server
 has no dependencies, needs no browser and writes nothing but protocol messages
 to stdout (logs go to stderr).
@@ -52,6 +52,7 @@ it as topic `skill`.
 | `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
 | `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. |
 | `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU) or `palette-audit`. |
+| `revise` | Search recipe knobs for the best change that keeps sockets, floor and bounds and meets clearance, budget and kit requirements; returns the new recipe, each knob's limiting check and, with `preview`, a before/after image. See [constraint-aware revision](REVISE.md). |
 
 Recipes come as a file path (`recipe`) or inline (`recipeJson`). Prefer a
 file the agent edits between calls; the recipe stays the source of truth.

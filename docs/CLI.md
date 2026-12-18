@@ -32,6 +32,7 @@ Usage: meshmint --version
        meshmint kit-check <manifest.json>
        meshmint kit-release <manifest.json> <new-output-directory>
        meshmint sculpt-revise <plan.json> <patch.json> <new-output-directory>
+       meshmint revise <recipe.json> <revise.json> <new-output-directory> [--preview]
        meshmint paint <scene.json> <new-output-directory>
        meshmint ink <input.png> <ink.json> <new-output-directory>
        meshmint capture-parts <asset.glb>
@@ -80,11 +81,22 @@ For ink sprites, start with examples/INK-NPC.md. For character revisions, start 
 Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 ```
 
+## Constraint-aware revision
+
+`node cli.mjs revise recipe.json revise.json wider-1 [--preview]` searches the
+recipe's `knobs` (or `knobs` given in `revise.json`) for the best value that
+keeps what `keep` lists and meets what `require` lists. It writes
+`recipe.json`, `model.glb` and `report.json` to a new directory, plus
+`before.png`, `after.png` and `compare.png` with `--preview`. When no value
+passes it writes only `report.json`, naming the blocking checks, and exits 1.
+See [constraint-aware revision](../examples/REVISE.md).
+
 ## MCP server
 
 `node cli.mjs mcp [--root DIR]` serves the main commands as MCP tools on
 stdio for agent hosts: `docs`, `inspect`, `build`, `preview` (returns the
-contact sheet as an image), `patch`, `lod` and `check`. Paths resolve against
+contact sheet as an image), `patch`, `lod`, `check` and `revise` (returns a
+before/after image). Paths resolve against
 `--root` (default: the current directory) and outputs never overwrite. See
 [MCP setup](../examples/MCP.md).
 
@@ -92,7 +104,7 @@ contact sheet as an image), `patch`, `lod` and `check`. Paths resolve against
 
 Checks and builders that report through the shared envelope (`mesh-clearance`,
 `route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
-`sculpt-texture`, `lod`, `batch`, `retarget`, `bake`, `preview`) add four fields to their report:
+`sculpt-texture`, `lod`, `batch`, `retarget`, `bake`, `preview`, `revise`) add four fields to their report:
 
 - `ok`: for a check, whether it passed (exit code 1 when false). A builder
   that returns has built its output, so `ok` is true and missed targets are

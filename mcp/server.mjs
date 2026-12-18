@@ -170,7 +170,7 @@ async function docs(a){
  const file=topics[topic];
  if(!file||!await exists(join(SDK,file)))fail('DOCS_UNKNOWN','$args.topic',`No guide named ${a.topic}. Call docs with topic "index" for the list.`);
  const text=await readFile(join(SDK,file),'utf8');
- const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, inspect, preview, patch, lod and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
+ const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, inspect, preview, patch, lod, revise (for `meshmint revise`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
  return {text:text+(['skill','mcp'].includes(topic)?'':note),value:{ok:true,topic,file}};
 }
 
@@ -316,6 +316,34 @@ async function lod(root,a){
   warnings:series.warnings,source,output:root.show(out),files,base:levels[0],levels:levels.slice(1)});
 }
 
+// Constraint-aware revision: search knobs for the best build that keeps and meets everything asked.
+async function revise(root,a){
+ const [{reviseAsset,reviseSummary},png]=await Promise.all([lib(),codec()]),{recipe,source}=await loadRecipe(root,a);
+ const k=exactlyOne(a,['request','requestFile']);
+ const request=k==='requestFile'?await root.json(a.requestFile,'$args.requestFile'):a.request;
+ if(!isObject(request))fail('ARGUMENT','$args.'+k,'The request is an object {change, keep?, require?, knobs?, search?}. See docs topic revise.');
+ if(request.recipe!==undefined)fail('ARGUMENT','$args.'+k+'.recipe','Give the recipe as recipe or recipeJson, not inside the request.');
+ if(request.base!==undefined)fail('ARGUMENT','$args.'+k+'.base','Give the base GLB as the base argument (a path).');
+ const out=a.out===undefined?undefined:await root.fresh(a.out,'$args.out','dir');
+ const base=a.base===undefined?undefined:await root.read(a.base,'$args.base');
+ const asked=isObject(request.preview)?request.preview:{};
+ const preview=a.preview===true?{...asked,size:a.size??asked.size??256}:a.preview===false?false:request.preview;
+ const result=await reviseAsset({...request,recipe,...(base?{base:new Uint8Array(base.buffer,base.byteOffset,base.byteLength)}:{}),...(preview!==undefined?{preview}:{})},png);
+ const files=[];
+ if(out){
+  await root.makeDir(out,'$args.out');
+  const put=async (name,data)=>{await root.writeNew(join(out,name),data,'$args.out');files.push(root.show(join(out,name)));};
+  if(result.best){await put('recipe.json',JSON.stringify(result.best.recipe,null,2)+'\n');await put('model.glb',result.best.glb);}
+  if(result.preview)for(const v of ['before','after','compare'])await put(v+'.png',result.preview[v].png);
+ }
+ const value=envelope({...reviseSummary(result),source,...(out?{output:root.show(out),files:[...files,root.show(join(out,'report.json'))]}:result.best?{recipe:result.best.recipe}:{})});
+ if(out)await root.writeNew(join(out,'report.json'),JSON.stringify(value,null,2)+'\n','$args.out');
+ const values=result.best?Object.entries(result.best.values).map(([n,v])=>n+' '+v).join(', '):'';
+ const summary=`Revision of ${source}: ${result.explanation.join(' ')}`+(result.best?` Best: ${values}; triangles ${result.diff.triangles.before} → ${result.diff.triangles.after}.`+(out?` Saved to ${root.show(out)}.`:' The new recipe is in the result as recipe; save it or pass out.'):' Nothing was written.')+
+  (result.preview?' The attached image shows before (left) and after (right) with the same cameras; check it against the request.':'');
+ return {value,content:[{type:'text',text:summary},...(result.preview?[{type:'image',data:Buffer.from(result.preview.compare.png).toString('base64'),mimeType:'image/png'}]:[])]};
+}
+
 const CHECKS=['revision-check','mesh-clearance','route-clearance','lod-review','palette-audit'];
 async function runCheck(root,a){
  const need=(keys,why)=>{for(const k of keys)if(a[k]===undefined)fail('ARGUMENT','$args.'+k,`${a.kind} needs ${keys.join(' and ')}. ${why}`);};
@@ -374,8 +402,8 @@ const boolean=description=>({type:'boolean',description});
 const outDir='A new directory for the files, relative to the server root. It must not exist yet: outputs never overwrite. Use a fresh name each call (build-1, build-2, ...).';
 export const TOOLS=[
  {name:'docs',title:'Read MeshMint guides',
-  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, solid, mesh, group, use, socket, collider) or a recipe key (palette, budget, clips) gives the exact fields. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
-  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, agents, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
+  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, solid, mesh, group, use, socket, collider) or a recipe key (palette, budget, clips) gives the exact fields. Topic "revise" explains knobs and constraint-aware revision. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
+  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, agents, revise, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
    entry:{type:'string',description:'With topic "schema": a node kind or recipe key.'}},additionalProperties:false},
   annotations:{readOnlyHint:true,openWorldHint:false},run:(root,a)=>docs(a)},
  {name:'inspect',title:'Compile a recipe and report',
@@ -421,6 +449,15 @@ export const TOOLS=[
    ...recipeProps,plan:{type:'object',description:'Inline plan or contract for the check.'},planFile:{type:'string',description:'Path to the plan JSON instead of plan. lod-review paths inside it resolve against its directory.'},
    out:{type:'string',description:'lod-review only: new directory for the report and diff images.'}},required:['kind'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:runCheck},
+ {name:'revise',title:'Revise an asset within constraints',
+  description:'Change a recipe through named numeric knobs and let MeshMint search for the best value that still passes every check, in one call. Knobs come from the recipe ("knobs" block) or from request.knobs for a recipe you did not author: {"width":{"range":[0.8,1.7],"step":0.01,"bind":[{"part":"lintel","field":"size.0"},{"part":"jamb-east","field":"at.0","scale":0.5}]}}. request.change lists 1-4 knobs, most important first, each with toward "+" or "-" (as far as allowed; until "pass" moves only as far as needed) or a target value. request.keep holds what must not move: sockets (true or ids), floor, bounds ("x", "min.y"), parts, regions (boxes whose triangles stay exact) and profile (art-only, materials-only). request.require holds what the result must meet: clearance zones {id,min,max,colliders?}, budget {triangles, draws, materials, bytes} and kit {markers, width, height, floor, zones, ...}; the recipe\'s own budget also applies. Returns the best knob values, the new recipe (inline, or saved with out), each check\'s result, the limiting requirement for each knob (for example "opening 1.6 exceeds the recipe\'s triangles budget 340 (404)"), a diff to the base, and ok false with the blocking checks when nothing passes. With preview, returns a before/after image. See docs topic revise.',
+  inputSchema:{type:'object',properties:{...recipeProps,
+   request:{type:'object',description:'Inline request: {change, keep?, require?, knobs?, search?, preview?}.'},requestFile:{type:'string',description:'Path to the request JSON instead of request.'},
+   base:{type:'string',description:'Optional shipped GLB to compare keep.profile and keep.regions with (default: the build of the recipe).'},
+   preview:boolean('Return a before/after image rendered on the CPU with the same cameras.'),
+   size:{type:'integer',minimum:32,maximum:1024,description:'Pixels per preview view, default 256.'},
+   out:{type:'string',description:'Optional new directory for recipe.json, model.glb, report.json and, with preview, before.png, after.png and compare.png.'}},additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:revise},
 ];
 const listed=TOOLS.map(({run,...t})=>t);
 
@@ -441,7 +478,7 @@ async function callTool(root,params){
  }
 }
 
-const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. Paths are relative to the server root; outputs never overwrite.';
+const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
 
 export async function handle(root,msg,version){
  if(isObject(msg)&&msg.method===undefined&&('result' in msg||'error' in msg))return undefined; // a reply to nothing we asked

@@ -380,7 +380,8 @@ export type PreviewImage={id:string;file:string;camera:RasterCamera;pixels:Atlas
 const glyphs:Record<string,string>={A:'25755',B:'65656',C:'34443',D:'65556',E:'74647',F:'74644',G:'34553',H:'55755',I:'72227',J:'11152',K:'55655',L:'44447',M:'57755',N:'65555',O:'25552',
  P:'65644',Q:'25563',R:'65655',S:'34216',T:'72222',U:'55557',V:'55552',W:'55775',X:'55255',Y:'55222',Z:'71247',0:'75557',1:'26227',2:'61247',3:'61216',4:'55711',5:'74616',
  6:'34757',7:'71222',8:'75757',9:'75716','-':'00700',_:'00007'};
-function label(img:AtlasPixels,text:string,x0:number,y0:number,scale:number,room:number){
+/** Draw a dark caption strip with light 3x5 glyphs (A–Z, 0–9, - and _) at x0,y0. */
+export function drawLabel(img:AtlasPixels,text:string,x0:number,y0:number,scale:number,room:number){
  const chars=[...text.toUpperCase()].slice(0,Math.floor((room-2*scale)/(4*scale))),w=chars.length*4*scale+scale,h=7*scale;
  for(let y=y0;y<Math.min(img.height,y0+h);y++)for(let x=x0;x<Math.min(img.width,x0+w);x++)img.rgba.set([20,22,28,255],4*(y*img.width+x));
  chars.forEach((c,k)=>{const rows=glyphs[c];if(rows)for(let r=0;r<5;r++)for(let b=0;b<3;b++)if(+rows[r]>>(2-b)&1)
@@ -476,7 +477,7 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
    const a=sum[3]/(f*f*255),q=4*((oy+y)*sw+ox+x);
    for(let ch=0;ch<3;ch++)sheet.rgba[q+ch]=Math.round((sum[3]?sum[ch]/sum[3]:0)*a+bg[ch]*(1-a));
   }
-  label(sheet,id,ox,oy,cell>=192?2:1,cell);
+  drawLabel(sheet,id,ox,oy,cell>=192?2:1,cell);
  });
  const transparent=o.background===undefined||o.background==='transparent';
  const report={...outcome({ok:true,checked:['rest-pose-render',...(auto.length?['auto-framing']:[]),...(transparent?['frame-coverage']:[])],

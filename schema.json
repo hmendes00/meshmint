@@ -4793,6 +4793,92 @@
         ],
         "additionalProperties": false
       }
+    },
+    "knobs": {
+      "description": "Named numeric parameters for reviseAsset and meshmint revise. Each knob writes offset + scale * value into numeric fields of parts found by id. The compiler checks the bindings but never reads knobs for geometry.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+      },
+      "minProperties": 1,
+      "maxProperties": 32,
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[min,max] the search may use; min below max."
+          },
+          "step": {
+            "type": "number",
+            "minimum": 1e-06,
+            "description": "Grid the search snaps to. Default: a power of ten near 1/100 of the range."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "bind": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Part or group id, in parts or components."
+                },
+                "field": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9]*(?:\\.(?:[A-Za-z][A-Za-z0-9]*|\\d{1,4}))*$",
+                  "description": "Dot path to an existing number on that node: size.0, at.1, radius, collider.box.0, repeat.count."
+                },
+                "scale": {
+                  "type": "number",
+                  "not": {
+                    "const": 0
+                  },
+                  "description": "Default 1."
+                },
+                "offset": {
+                  "type": "number",
+                  "description": "Default 0."
+                },
+                "round": {
+                  "type": "boolean",
+                  "description": "Round the written value to a whole number (counts, sides)."
+                }
+              },
+              "required": [
+                "part",
+                "field"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "range",
+          "bind"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

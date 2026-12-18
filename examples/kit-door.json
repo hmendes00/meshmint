@@ -1,0 +1,51 @@
+{
+ "name": "Kit Door Module",
+ "budget": {"triangles": 340, "materials": 3},
+ "palette": {"stone": "#a3a397", "timber": "#6b4a2f", "iron": "#3d3f44"},
+ "knobs": {
+  "opening": {
+   "description": "Clear width between the stone walls in meters. The walls, lintel, door frame, studs and colliders follow; the outer edges and sockets stay.",
+   "range": [0.8, 1.7],
+   "step": 0.01,
+   "bind": [
+    {"part": "wall-west", "field": "size.0", "scale": -0.5, "offset": 1},
+    {"part": "wall-west", "field": "at.0", "scale": -0.25, "offset": -0.5},
+    {"part": "wall-east", "field": "size.0", "scale": -0.5, "offset": 1},
+    {"part": "wall-east", "field": "at.0", "scale": 0.25, "offset": 0.5},
+    {"part": "lintel", "field": "size.0"},
+    {"part": "jamb-west", "field": "at.0", "scale": -0.5, "offset": 0.04},
+    {"part": "jamb-east", "field": "at.0", "scale": 0.5, "offset": -0.04},
+    {"part": "head", "field": "size.0"},
+    {"part": "threshold", "field": "size.0"},
+    {"part": "studs", "field": "repeat.count", "scale": 3.125, "offset": -0.5, "round": true},
+    {"part": "col-west", "field": "collider.box.0", "scale": -0.5, "offset": 1},
+    {"part": "col-west", "field": "at.0", "scale": -0.25, "offset": -0.5},
+    {"part": "col-east", "field": "collider.box.0", "scale": -0.5, "offset": 1},
+    {"part": "col-east", "field": "at.0", "scale": 0.25, "offset": 0.5},
+    {"part": "col-lintel", "field": "collider.box.0"}
+   ]
+  }
+ },
+ "components": {
+  "stud": [{"id": "stud", "shape": "cylinder", "radius": 0.024, "height": 0.03, "sides": 8, "rotate": [90, 0, 0], "material": "iron"}]
+ },
+ "parts": [
+  {"id": "wall-west", "shape": "box", "size": [0.55, 2, 0.4], "at": [-0.725, 1, 0], "material": "stone"},
+  {"id": "wall-east", "shape": "box", "size": [0.55, 2, 0.4], "at": [0.725, 1, 0], "material": "stone"},
+  {"id": "lintel", "shape": "box", "size": [0.9, 0.3, 0.4], "at": [0, 1.85, 0], "material": "stone"},
+  {"id": "door-frame", "parts": [
+   {"id": "jamb-west", "shape": "box", "size": [0.08, 1.62, 0.46], "at": [-0.41, 0.81, 0], "material": "timber"},
+   {"id": "jamb-east", "shape": "box", "size": [0.08, 1.62, 0.46], "at": [0.41, 0.81, 0], "material": "timber"},
+   {"id": "head", "shape": "box", "size": [0.9, 0.08, 0.46], "at": [0, 1.66, 0], "material": "timber"},
+   {"id": "threshold", "shape": "box", "size": [0.9, 0.04, 0.46], "at": [0, 0.02, 0], "material": "timber"},
+   {"id": "head-studs", "mirror": {"axis": "x"}, "parts": [
+    {"id": "studs", "use": "stud", "at": [0.08, 1.66, 0.24], "repeat": {"count": 2, "step": [0.16, 0, 0]}}
+   ]}
+  ]},
+  {"id": "col-west", "collider": {"box": [0.55, 2, 0.4]}, "at": [-0.725, 1, 0]},
+  {"id": "col-east", "collider": {"box": [0.55, 2, 0.4]}, "at": [0.725, 1, 0]},
+  {"id": "col-lintel", "collider": {"box": [0.9, 0.3, 0.4]}, "at": [0, 1.85, 0]},
+  {"id": "mate-west", "socket": "mate", "at": [-1, 0.08, 0]},
+  {"id": "mate-east", "socket": "mate", "at": [1, 0.08, 0]}
+ ]
+}

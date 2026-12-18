@@ -207,3 +207,6 @@ export {composeGameForm,type GameFormPlan,type FormEntry} from './game-form.js';
 export {fuseCoralForm,type CoralFusionSettings} from './coral-fuse.js';
 export {planExport,type ExportStrategy,type StrategyCost} from './optimize.js';
 export {renderPreview,rasterize,readRasterScene,previewViews,type PreviewOptions,type PreviewView,type PreviewCamera,type PreviewImage,type RasterCamera,type RasterOptions,type RasterScene} from './raster.js';
+export {reviseAsset,reviseSummary,applyKnobs,type ReviseRequest,type ReviseChange,type ReviseKeep,type ReviseRequire,type ReviseZone,type ReviseKit,type ReviseBudget,type ReviseSearch,type ReviseCheck} from './revise.js';
+export type {Knob,Knobs,KnobBinding} from './knobs.js';
+export {regionTriangles} from './mesh-clearance.js';

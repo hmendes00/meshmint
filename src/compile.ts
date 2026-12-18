@@ -1,4 +1,5 @@
 import {outlinePath,outlineVertexLimit} from './outline-path.js';
+import {resolveKnobs} from './knobs.js';
 import {buildEditable,supportsFaceTopology,type ChartFrame} from './editing.js';
 import {prepareSkins,type Binding,type Skin} from './skin.js';
 import type {GpuInstance} from './instancing.js';
@@ -238,8 +239,10 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
  return {name:p.id,...(topology?{topology}:{}),...(topology?.surface?{surface:topology.surface}:{}),positions:new Float32Array(pos),normals:new Float32Array(norm),...(p.shade==='smooth'?{smooth:true}:{}),...(uv.length?{uvs:new Float32Array(uv)}:{}),...(tanIndices.length?{tangents:tangentData(pos,uv,norm,tanIndices)}:{}),indices:vertex.size>65535?new Uint32Array(idx):new Uint16Array(idx),material:first,...(many?{triangleMaterials:Uint16Array.from(paint.map(a=>a.index))}:{})};
 }
 export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
- const r=obj(input,'$');keys(r,['name','palette','parts','ground','budget','components','images','clips','rigs','lights'],'$');
+ const r=obj(input,'$');keys(r,['name','palette','parts','ground','budget','components','images','clips','rigs','lights','knobs'],'$');
  const name=txt(r.name,'$.name');
+ // Knobs are checked against the parts they write, then ignored: geometry never reads them.
+ if(r.knobs!==undefined)resolveKnobs(r.knobs,r,'$.knobs',error);
  const lightIds=new Set<string>(),lights=r.lights===undefined?[]:arr(r.lights,'$.lights',0,16).map((v,i)=>{
   const p='$.lights.'+i,l=obj(v,p);keys(l,['id','at','color','intensity','range'],p);
   const id=txt(l.id,p+'.id');

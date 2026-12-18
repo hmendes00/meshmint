@@ -256,8 +256,8 @@ an inline image, about 18 KB at the default 256 px), `patch`, `lod` and
 CPU, palette-audit). Paths stay inside the root and outputs never overwrite.
 `mcp/SKILL.md` teaches the loop. `bench/run.mjs prepare --via mcp` gives each
 task a `.mcp.json`, the Claude Code adapter runs it without a shell, and
-`grade` reports `byVia`. Not done: a scored MCP run against the CLI run, and
-`reviseAsset`, which does not exist yet.
+`grade` reports `byVia`. `revise` is now the eighth tool (Phase 2). Not done:
+a scored MCP run against the CLI run.
 
 ### On "2D look, built in 3D"
 Worth leading with, but as the flagship use case, not as a narrower scope.
@@ -310,6 +310,38 @@ knobs, without changing the API.
 
 *Done when* "widen this doorway as much as the budget allows without moving
 the floor or sockets" runs as one call on the kit-release example.
+
+*Status: done.* `reviseAsset` (CLI `revise`, MCP tool `revise`) searches
+recipe `knobs`: named numbers with a range, a step and bindings by part id and
+field path (`{part, field, scale, offset, round}`), so one `opening` knob
+moves both jambs by ±w/2 and a stud `repeat.count`. The compiler validates
+knobs and ignores them for geometry; every example builds byte-identical to
+HEAD, and a recipe builds the same bytes with or without its knobs. Callers
+can pass ad-hoc knobs for recipes they did not author. `keep` covers
+sockets, floor, bounds axes, parts, exact-triangle regions (the sculpt
+`protect` rule on any GLB) and revision profiles; `require` covers mesh
+clearance (optionally colliders too), budgets (the recipe's own included) and
+a kit-release profile without `openingFit`. The kit doorway
+(`examples/kit-door.json`, in the kit-release frame) goes from 0.9 m to
+1.59 m in one call: 10 builds, about 40 ms, and the result names the limit,
+"opening 1.6 exceeds the recipe's triangles budget 340 (404)". The bench
+`widen-doorway` task solves with ad-hoc knobs (14 builds) and passes its own
+grader. With no passing value, `ok` is false and each blocking check is
+listed with the values where it flips. Deviations from the sketch above:
+- `change` uses `toward` plus `until: "limit" | "pass"`, or `target`;
+  `min`/`max` bound the search inside the knob's range.
+- `keep.regions` are boxes, not names, because recipes have no named
+  regions; named parts go in `keep.parts`.
+- `require.budget` has `draws` (alias `primitives`, as the build report
+  counts them), not a separate draw-call model.
+- No worker threads. A candidate costs 3–4 ms on the doorway and the
+  bisection is sequential; starting four workers costs about 100 ms, more
+  than the whole search. The search is sequential and cached, so it is
+  deterministic by construction.
+- The compare render uses the CPU renderer (D1), never Chromium.
+Not done: sculpt plans (knobs on brush radii) and searching more than four
+knobs; bisection assumes each check flips once between samples, which the
+result's `unchecked` states.
 
 ## Phase 3: composable operators (L, incremental)
 

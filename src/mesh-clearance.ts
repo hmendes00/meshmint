@@ -214,3 +214,23 @@ export function auditMeshClearance(bytes:Uint8Array,plan:MeshClearancePlan){
    ...(open?[{area:'open-surface-containment',reason:open+' triangles from open surfaces (cards, foliage) were tested for overlap but do not enclose anything, so they add nothing to center containment.'}]:[])]}),
   format:'meshmint.mesh-clearance.v1',units:'m',triangles:soup.count,degenerateTriangles:degenerate,...(open?{openTriangles:open}:{}),zones:results};
 }
+
+/**
+ * Exact world triangles whose bounds touch each axis-aligned region, as
+ * canonical keys (vertex order rotated, coordinates to a micrometer) with
+ * counts. Two snapshots with equal maps have the same surface in that region,
+ * whatever node order or indexing the exporter chose.
+ */
+export function regionTriangles(bytes:Uint8Array,regions:readonly {id:string;min:V3;max:V3}[]){
+ const soup=triangleStream(bytes),out=regions.map(r=>({id:r.id,triangles:new Map<string,number>(),count:0}));
+ const key=(v:V3)=>v.map(x=>x.toFixed(6)).join(',');
+ soup.run(t=>{
+  const n=cross(minus(t[1],t[0]),minus(t[2],t[0]));if(n.every(x=>x===0))return;
+  const [a,b,c]=t.map(key),a1=a+'/'+b+'/'+c,b1=b+'/'+c+'/'+a,c1=c+'/'+a+'/'+b,k=a1<b1?(a1<c1?a1:c1):(b1<c1?b1:c1);
+  regions.forEach((r,i)=>{
+   for(let j=0;j<3;j++)if(Math.max(t[0][j],t[1][j],t[2][j])<r.min[j]||Math.min(t[0][j],t[1][j],t[2][j])>r.max[j])return;
+   const o=out[i];o.count++;o.triangles.set(k,(o.triangles.get(k)??0)+1);
+  });
+ });
+ return out;
+}

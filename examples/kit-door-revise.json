@@ -1,0 +1,19 @@
+{
+ "change": [{"knob": "opening", "toward": "+"}],
+ "keep": {"sockets": true, "floor": true, "bounds": ["x", "max.y"]},
+ "require": {
+  "kit": {
+   "markers": [
+    {"id": "mate-west", "at": [-1, 0.08, 0], "identityBasis": true},
+    {"id": "mate-east", "at": [1, 0.08, 0], "identityBasis": true}
+   ],
+   "width": [1.98, 2.02],
+   "height": [1.9, 2.15],
+   "depth": [0.3, 0.68],
+   "floor": [-0.006, 0.012],
+   "centerX": [-0.01, 0.01],
+   "zones": [{"id": "opening", "min": [-0.47, 0.08, -0.72], "max": [0.53, 1.53, 0.72]}]
+  }
+ },
+ "preview": true
+}

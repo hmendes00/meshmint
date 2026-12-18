@@ -6,6 +6,32 @@ reports know what to expect.
 
 ## Unreleased
 
+### revise and recipe knobs (new)
+- Recipes accept an optional `knobs` block: named numeric parameters with
+  `range`, optional `step` and `bind` entries `{part, field, scale?, offset?,
+  round?}`. The compiler validates bindings and never reads knobs for
+  geometry: GLB bytes and build reports are identical with or without them,
+  and every recipe without knobs builds exactly as before. New error codes:
+  `KNOB`, `KNOB_NAME`, `KNOB_RANGE`, `KNOB_STEP`, `KNOB_BINDING`,
+  `KNOB_PART`, `KNOB_FIELD`, `KNOB_FIELD_TYPE`, `KNOB_CONFLICT`,
+  `KNOB_UNKNOWN`. `schema.json` documents `knobs`.
+- New command `revise <recipe.json> <revise.json> <new-output-directory>
+  [--preview]` and library `reviseAsset(request, codec?)`, `reviseSummary`,
+  `applyKnobs`. The report (`format: "meshmint.revise.v1"`) carries the
+  shared envelope plus `knobs`, `base`, `best`, `alternatives`, `limits`,
+  `blocking`, `diff`, `explanation` and `search`; exit 1 when no candidate
+  passes. New error codes `REVISE_INPUT`, `REVISE_CHANGE`, `REVISE_KEEP`,
+  `REVISE_REQUIRE`; new warning codes `KNOB_BASE_MISMATCH`,
+  `KNOB_BASE_OUTSIDE_RANGE`, `REVISE_UNCHANGED`, `REVISE_OPPOSITE_DIRECTION`,
+  `REVISE_CANDIDATE_LIMIT`, `REVISE_NOT_CONVERGED`, `REVISE_BASE_DIFFERS`,
+  `REVISE_NOTHING_TO_KEEP`. See `examples/REVISE.md`.
+- The MCP server has an eighth tool, `revise`, which returns the before/after
+  image inline with `preview: true`.
+- The package also exports `regionTriangles` (exact triangles per region of a
+  GLB).
+- The SDK ships `examples/REVISE.md`, `examples/kit-door.json` and
+  `examples/kit-door-revise.json`.
+
 ### mcp (new)
 - New command `mcp [--root DIR]` runs a stdio MCP server (JSON-RPC 2.0, one
   message per line, protocol versions 2025-06-18, 2025-03-26 and 2024-11-05)

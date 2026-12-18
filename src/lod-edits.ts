@@ -49,7 +49,8 @@ export function applyLODEdits(recipe:Recipe,edits:LODEdits,path:string){
   }
   return [q];
  });
- const r=recipe as Recipe&{components?:Record<string,Part[]>};
+ // A LOD is a derived build, not a revision source: drop knobs, which may bind parts this level removes.
+ const {knobs:_knobs,...r}=recipe as Recipe&{components?:Record<string,Part[]>};
  const out={...r,parts:walk(r.parts as unknown as Part[]),
   ...(r.components?{components:Object.fromEntries(Object.entries(r.components).map(([k,v])=>[k,walk(v)]))}:{})} as unknown as Recipe;
  const unused=globs.filter(x=>!x.used).map(x=>x.g);
