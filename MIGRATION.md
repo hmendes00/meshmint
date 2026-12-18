@@ -4,6 +4,37 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+### Engine export presets (new)
+- `--engine godot|unity|unreal|three` on `<recipe.json> <output-directory>`
+  builds and on `lod`. Library: `engine` in `build`/`buildAsync` options
+  (the asset gains `engine: {report, files(glbName)}`) and in `buildLODs`
+  options (the result gains `engine` and, except for Unreal, `combined:
+  {glb, files(glbName), report}`). New export `ENGINES` and types `Engine`,
+  `EngineReport`, `EngineFile`, `EngineCollider`, `EngineLOD`. MCP `build`
+  and `lod` take `engine`. See `examples/ENGINES.md`.
+- Without an engine, GLB bytes, reports and CLI stdout are unchanged.
+- With an engine: Godot collider nodes become `<id>-convcolonly` box meshes,
+  Unreal collider nodes become `UBX_<mesh>_NN` box meshes (both without a
+  material), and Unity and three.js GLBs are unchanged. `lod --engine` also
+  writes `model.glb` with every level under `<asset>_LOD<n>` group nodes,
+  plus `model.glb.import` and `meshmint_import.gd` for Godot. The CLI and MCP
+  `lod-report.json` gains `engine`.
+- LOD levels accept `distance` (meters, increasing, on every level or none).
+  The `$lod` shape error now reads `Expected {levels, parts?, strict?,
+  engine?}.`
+- New error code `ENGINE` (unknown engine). New warning codes
+  `ENGINE_GODOT_SUFFIX`, `ENGINE_PIVOT`, `ENGINE_UNREAL_SKINNED` and
+  `LOD_DISTANCE_UNUSED`. New `checked` entries `engine-collider-naming`,
+  `godot-name-suffixes` and `engine-lod-ranges`. New `unchecked` areas
+  `godot-import`, `unity-import`, `unreal-import` and `three-runtime`.
+- The SDK ships `engines/godot/meshmint_import.gd`,
+  `engines/unity/Editor/MeshMintImporter.cs`,
+  `engines/three/meshmint-three.mjs`, `engines/unreal/README.md`,
+  `examples/ENGINES.md`, `examples/engine-lantern.json` and
+  `examples/engine-lantern-lod.json`.
+
 ## 0.87.0
 
 First release on npm (`npm install meshmint`, or `npx meshmint`), under the MIT license.

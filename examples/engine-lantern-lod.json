@@ -1,0 +1,29 @@
+{
+  "levels": [
+    {
+      "ratio": 0.7,
+      "maxError": 0.01,
+      "sides": 6,
+      "drop": [
+        "rib-1",
+        "rib-3",
+        "rib-5",
+        "rib-7",
+        "front-mask"
+      ]
+    },
+    {
+      "ratio": 0.45,
+      "maxError": 0.02,
+      "sides": 4,
+      "drop": [
+        "rib-1",
+        "rib-3",
+        "rib-5",
+        "rib-7",
+        "front-mask",
+        "finial"
+      ]
+    }
+  ]
+}

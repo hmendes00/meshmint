@@ -4,7 +4,7 @@ Run commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --s
 
 ```text
 Usage: meshmint --version
-       meshmint <recipe.json> <output-directory> [--strict] [--instancing]
+       meshmint <recipe.json> <output-directory> [--strict] [--instancing] [--engine godot|unity|unreal|three]
        meshmint optimize <recipe.json>
        meshmint ship-check <recipe.json> <ship.json>
        meshmint ship <recipe.json> <ship.json> <output-directory>
@@ -22,7 +22,7 @@ Usage: meshmint --version
        meshmint atlas <recipe.json> <atlas.json> <new-output-directory> [--strict]
        meshmint atlas-bleed <audit.json>
        meshmint outline-doctor <recipe.json> <selector> <fresh-output-dir>
-       meshmint lod <recipe.json> <lod.json> <new-output-directory> [--strict]
+       meshmint lod <recipe.json> <lod.json> <new-output-directory> [--strict] [--engine godot|unity|unreal|three]
        meshmint lod-review <review.json> <fresh-output-dir> [--strict]
        meshmint revision-check <before.glb> <after.glb> <contract.json>
        meshmint route-check <route.json> [--strict]
@@ -99,6 +99,17 @@ contact sheet as an image), `patch`, `lod`, `check` and `revise` (returns a
 before/after image). Paths resolve against
 `--root` (default: the current directory) and outputs never overwrite. See
 [MCP setup](../examples/MCP.md).
+
+## Engine export
+
+`--engine godot|unity|unreal|three` on a build or on `lod` names colliders for
+that engine's importer. On `lod` it also writes `model.glb` with every level
+and its switch distances (Godot also gets `model.glb.import` and
+`meshmint_import.gd` next to it; Unreal gets per-level files only). Give each
+LOD level a `distance` in meters to choose where it switches. The report's
+`engine` field says what the engine will build, and `unchecked` names what
+only the engine can confirm. Without `--engine`, output is unchanged. See
+[engine export](../examples/ENGINES.md).
 
 ## Reading results
 

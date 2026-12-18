@@ -7,10 +7,15 @@ import {sampleSurfaceDistance} from './surface-distance.js';
 import type {Recipe,V3} from './types.js';
 import {outcome,type OutcomeWarning,type Unchecked} from './outcome.js';
 import {applyLODEdits,type LODEdits} from './lod-edits.js';
+import {checkEngine,combineLODs,defaultLODDistances,exportForEngine,screenHeight,type Engine} from './engine.js';
 
-/** ratio is measured against the base asset. drop/sides/bevel edit the recipe first; collapse then covers what remains. */
-export type LODLevel={ratio:number;maxError:number}&LODEdits;
-export type LODOptions={levels:readonly LODLevel[];parts?:readonly string[];strict?:boolean};
+/**
+ * ratio is measured against the base asset. drop/sides/bevel edit the recipe first; collapse then covers what remains.
+ * distance (meters from the asset's bounds center) is where an engine preset switches to this level.
+ */
+export type LODLevel={ratio:number;maxError:number;distance?:number}&LODEdits;
+/** engine also names every level for that engine and, except for unreal, adds one multi-LOD scene as `combined`. */
+export type LODOptions={levels:readonly LODLevel[];parts?:readonly string[];strict?:boolean;engine?:Engine};
 type Simplifier={ready:Promise<unknown>;supported:boolean;simplifyWithAttributes(
  indices:Uint32Array,positions:Float32Array,pstride:number,attributes:Float32Array,astride:number,weights:number[],lock:Uint8Array,
  target:number,maxError:number,flags:string[]):[Uint32Array,number]};
@@ -120,14 +125,20 @@ const op=(x:unknown)=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 
 /** Generate explicit standalone static GLB LODs. Geometry limits are measured in mesh-local meters. */
 export async function buildLODs(recipe:Recipe,options:LODOptions){
- if(!op(options)||Object.keys(options).some(k=>!['levels','parts','strict'].includes(k))||
-    (options.strict!==undefined&&typeof options.strict!=='boolean'))return fail('$lod','Expected {levels, parts?, strict?}.');
+ if(!op(options)||Object.keys(options).some(k=>!['levels','parts','strict','engine'].includes(k))||
+    (options.strict!==undefined&&typeof options.strict!=='boolean'))return fail('$lod','Expected {levels, parts?, strict?, engine?}.');
+ const engine=options.engine===undefined?undefined:checkEngine(options.engine,'$lod.engine');
  if(!Array.isArray(options.levels)||options.levels.length<1||options.levels.length>5)return fail('$lod.levels','Specify 1–5 LOD levels.');
  let ratio=1,allowed=0;
  for(const [i,l] of options.levels.entries()){
-  if(!op(l)||Object.keys(l).some(k=>!['ratio','maxError','drop','sides','bevel'].includes(k))||(l.drop!==undefined&&(!Array.isArray(l.drop)||l.drop.length>64))||typeof l.ratio!=='number'||!(l.ratio>0&&l.ratio<ratio)||
+  if(!op(l)||Object.keys(l).some(k=>!['ratio','maxError','drop','sides','bevel','distance'].includes(k))||(l.drop!==undefined&&(!Array.isArray(l.drop)||l.drop.length>64))||typeof l.ratio!=='number'||!(l.ratio>0&&l.ratio<ratio)||
     typeof l.maxError!=='number'||!(l.maxError>0&&l.maxError<=1000&&l.maxError>=allowed))return fail('$lod.levels.'+i,'Specify a decreasing 0–1 ratio and positive, nondecreasing maxError in local meters.');
   ratio=l.ratio;allowed=l.maxError;
+ }
+ const given=options.levels.map(l=>l.distance);
+ if(given.some(d=>d!==undefined)){
+  for(const [i,d] of given.entries())
+   if(typeof d!=='number'||!(d>0&&d<=100000)||(i&&!(d>given[i-1]!)))return fail('$lod.levels.'+i+'.distance','Give every level an increasing distance in meters, or give none for defaults.');
  }
  const s=await compileAsync(recipe);
  if(s.skins.length||s.clips.length)return fail('$lod','This pass is static only. Export the animated asset unchanged or supply a separate static recipe.');
@@ -143,7 +154,8 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
   const glb=makeGLB(state);state.report.bytes=glb.length;
   return {glb,report:state.report,preview:(view?:View,width?:number)=>render(state,view,width)};
  };
- const base=build(s),strict=options.strict??false,levels=[],warnings:OutcomeWarning[]=[];
+ const base=build(s),strict=options.strict??false,levels=[],warnings:OutcomeWarning[]=[],scenes:Compiled[]=[s];
+ if(!engine&&given.some(d=>d!==undefined))warnings.push({code:'LOD_DISTANCE_UNUSED',path:'$lod.levels',message:'distance sets where an engine switches levels; it has no effect without engine.'});
  // Drawn triangles: a shared mesh counts once per instance, as the game pays for it.
  const selectedTriangles=(c:Compiled,keep:Set<number>)=>c.instances.reduce((n,x)=>n+(keep.has(x.mesh)?c.meshes[x.mesh].indices.length/3:0),0);
  const baseTriangles=selectedTriangles(s,meshes);
@@ -169,7 +181,8 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
   const collapse={ratio,maxError:l.maxError};
   const patches=c.meshes.map((m,i)=>keep.has(i)&&ratio<1?reduce(kernel,m,collapse,path+'.meshes['+JSON.stringify(c.instances.find(x=>x.mesh===i)!.id)+']',strict):{mesh:m,metric:undefined});
   const previous=levels.at(-1)?.report??s.report;
-  const lod=build(variant(c,patches.map(q=>q.mesh),index+1));
+  const scene=variant(c,patches.map(q=>q.mesh),index+1);scenes.push(scene);
+  const lod=build(scene);
   if(strict&&lod.report.triangles>=previous.triangles)return fail(path,'No additional triangle reduction. Raise maxError, reduce ratio, or use fewer levels.');
   const metrics=patches.flatMap((p,i)=>p.metric?[{parts:c.instances.filter(x=>x.mesh===i).map(x=>x.id),...p.metric}]:[]);
   const reached=selectedTriangles({...c,meshes:patches.map(q=>q.mesh)},keep),wanted=Math.ceil(l.ratio*baseTriangles);
@@ -180,6 +193,28 @@ export async function buildLODs(recipe:Recipe,options:LODOptions){
  }
  const unchecked:Unchecked[]=[{area:'silhouette',reason:'Rendered silhouette and openings at gameplay size were not compared.',enable:'lod-review'}];
  if(edited)unchecked.push({area:'recipe-edit-deviation',reason:'Dropped parts and coarser sides change the shape beyond maxError by design; only the collapse step is bounded.',enable:'lod-review'});
- return {base,levels,...outcome({ok:true,checked:['seams-and-extremes','sampled-surface-error','triangle-targets'],
+ const result={base,levels,...outcome({ok:true,checked:['seams-and-extremes','sampled-surface-error','triangle-targets'],
   unchecked,warnings})};
+ return engine?withEngine(result,scenes,engine,given as number[]):result;
+}
+
+type Built={glb:Uint8Array;report:Compiled['report']};
+/** Name every level for the engine and, where the engine reads one file, add the multi-LOD scene. */
+function withEngine<T extends {base:Built;levels:Built[];checked:string[];unchecked:Unchecked[];warnings:OutcomeWarning[]}>(result:T,scenes:Compiled[],engine:Engine,given:(number|undefined)[]){
+ const size=Math.max(...scenes[0].report.bounds.size);
+ const begins=[0,...(given[0]===undefined?defaultLODDistances(size,scenes.length-1):given as number[])];
+ const named=scenes.map(x=>{const e=exportForEngine(x,engine),glb=makeGLB(e.scene);return {...e,glb};});
+ const rename=(b:Built,i:number)=>({...b,glb:named[i].glb,report:{...b.report,bytes:named[i].glb.length}});
+ const base=rename(result.base,0),levels=result.levels.map((l,i)=>rename(l,i+1));
+ let combined,report;
+ if(engine==='unreal'){
+  report={...named[0].report('lod0.glb'),lods:begins.map((begin,level)=>({level,node:'lod'+level+'.glb',begin,end:begins[level+1]??null,
+   screenRelativeHeight:begins[level+1]===undefined?0:screenHeight(size,begins[level+1])}))};
+ }else{
+  const {scene,lods}=combineLODs(scenes,begins,size),e=exportForEngine(scene,engine,lods),glb=makeGLB(e.scene);
+  combined={glb,files:e.files,report:{...scene.report,bytes:glb.length}};
+  report=e.report('model.glb');
+ }
+ return {...result,base,levels,...(combined?{combined}:{}),engine:report,
+  checked:[...result.checked,...report.checked],unchecked:[...result.unchecked,...report.unchecked],warnings:[...result.warnings,...report.warnings]};
 }

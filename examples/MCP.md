@@ -50,10 +50,10 @@ it as topic `skill`.
 |---|---|
 | `docs` | Read a guide (`skill`, `recipes`, `preview`, `lod-review`, ...) or the schema of one node kind (`schema` with `entry: "lathe"`). |
 | `inspect` | Compile a recipe without writing files: triangles, bounds, per-part sizes, sockets, colliders, diagnostics; with `part`, its named faces. |
-| `build` | Compile a recipe to a new directory (`model.glb`, `report.json`) or a new `.glb` path. |
+| `build` | Compile a recipe to a new directory (`model.glb`, `report.json`) or a new `.glb` path. With `engine` (`godot`, `unity`, `unreal`, `three`), colliders get that engine's names; see [engine export](ENGINES.md). |
 | `preview` | Render lit CPU views of a recipe or GLB and return the contact sheet as an image the agent sees inline. |
 | `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
-| `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. |
+| `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. With `engine`, also writes `model.glb` holding every level with switch distances (per-level `distance`), ready for that engine. |
 | `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU) or `palette-audit`. |
 | `revise` | Search recipe knobs for the best change that keeps sockets, floor and bounds and meets clearance, budget and kit requirements; returns the new recipe, each knob's limiting check and, with `preview`, a before/after image. See [constraint-aware revision](REVISE.md). |
 

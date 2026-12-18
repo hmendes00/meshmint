@@ -33,7 +33,8 @@ export function makeGLB(s:Compiled):Uint8Array{
     if(!bin){bin={id:slots.size,values:[]};slots.set(mat,bin)}
     group[i]=bin.id;relative[i]=bin.values.length/3;bin.values.push(m.indices[3*i],m.indices[3*i+1],m.indices[3*i+2]);
    }
-   const primitive=(material:number,indices:Uint16Array|Uint32Array)=>({attributes:{...attributes,...(tangent!==undefined&&s.materials[material].normal!==undefined?{TANGENT:tangent}:{})},indices:put(indices,'SCALAR',34963),material});
+   // material -1: an engine collision proxy, written without a material.
+   const primitive=(material:number,indices:Uint16Array|Uint32Array)=>({attributes:{...attributes,...(tangent!==undefined&&s.materials[material]?.normal!==undefined?{TANGENT:tangent}:{})},indices:put(indices,'SCALAR',34963),...(material>=0?{material}:{})});
    const primitives=slots.size?[...slots].map(([mat,bin])=>primitive(mat,m.indices instanceof Uint32Array?new Uint32Array(bin.values):new Uint16Array(bin.values))):[primitive(m.material,m.indices)];
    return {name:m.name,...(m.topology||m.surface?{extras:{meshmint:{...(m.topology?{
     faceIds:m.topology.faces.map(f=>f.id),

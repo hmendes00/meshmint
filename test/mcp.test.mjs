@@ -188,6 +188,24 @@ test('patch, lod, checks and docs',async()=>{
  refused(await server.call('docs',{topic:'nope'}),'DOCS_UNKNOWN');
 });
 
+test('build and lod take an engine: engine naming, engine files and what to verify in the engine',async()=>{
+ await copyFile(fileURLToPath(new URL('../examples/engine-lantern.json',import.meta.url)),join(root,'engine-lantern.json'));
+ const b=structured(await server.call('build',{recipe:'engine-lantern.json',engine:'godot',out:'engine-build'}));
+ assert.deepEqual(b.engine.colliders.map(c=>c.node),['body-collider-convcolonly']);
+ assert.ok(b.checked.includes('engine-collider-naming')&&b.unchecked.some(u=>u.area==='godot-import'));
+ const u=structured(await server.call('build',{recipe:'engine-lantern.json',engine:'unreal',out:'engine-ue/lantern.glb'}));
+ assert.equal(u.engine.import,'lantern.glb');assert.equal(u.engine.colliders[0].node,'UBX_pedestal_00');
+ const levels=[{ratio:.7,maxError:.01,sides:6,drop:['rib-1','rib-3','rib-5','rib-7','front-mask'],distance:5}];
+ const l=structured(await server.call('lod',{recipe:'engine-lantern.json',levels,engine:'godot',out:'engine-lod'}));
+ assert.deepEqual(l.files,['engine-lod/lod0.glb','engine-lod/lod1.glb','engine-lod/model.glb','engine-lod/model.glb.import','engine-lod/meshmint_import.gd','engine-lod/lod-report.json']);
+ assert.deepEqual(l.engine.lods.map(x=>[x.begin,x.end]),[[0,5],[5,null]]);
+ assert.match(await readFile(join(root,'engine-lod','model.glb.import'),'utf8'),/visibility_range_begin": 5\.0/);
+ refused(await server.call('lod',{recipe:'engine-lantern.json',levels,engine:'godot',out:'engine-lod.glb'}),'ARGUMENT');
+ assert.equal(refused(await server.call('build',{recipe:'engine-lantern.json',engine:'blender',out:'engine-bad'}),'ARGUMENT').path,'$args.engine');
+ const schema=(await server.request('tools/list')).result.tools.find(t=>t.name==='lod').inputSchema;
+ assert.deepEqual(schema.properties.engine.enum,['godot','unity','unreal','three']);
+});
+
 test('revise searches knobs in one call: the new recipe, the limiting check and a before/after image',async()=>{
  await copyFile(fileURLToPath(new URL('../examples/kit-door.json',import.meta.url)),join(root,'kit-door.json'));
  await copyFile(fileURLToPath(new URL('../examples/kit-door-revise.json',import.meta.url)),join(root,'kit-door-revise.json'));

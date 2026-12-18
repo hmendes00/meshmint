@@ -240,6 +240,20 @@ documented manual check where it does not. *Done when* the lantern with LODs
 and colliders imports into Godot with working collision and LOD switching
 and no manual steps.
 
+*Status: done for Godot; Unity and Unreal have helpers and a manual check.*
+`--engine` on build and `lod` (API `engine`, MCP `engine`) names colliders
+per engine, and `lod --engine` writes one multi-LOD `model.glb` with
+per-level switch distances (`distance`, or a 60° screen-size ladder). Godot:
+`-convcolonly` boxes, plus a `.import` file with visibility ranges and a
+post-import script that is written next to the GLB. The script makes each
+level switch as one unit. An opt-in test imports the lantern into Godot 4.8
+headless and checks collision, ranges and names. Unity: an editor script
+builds BoxColliders and a LODGroup prefab from the GLB's extras. Unreal:
+`UBX_` boxes and per-level files. three.js: `applyMeshMint` builds
+`THREE.LOD`, tested with GLTFLoader. Without `--engine`, output is
+byte-identical. Not done: Unity and Unreal were not run, so their checks are
+manual (`examples/ENGINES.md`). Unreal LODs need one manual import per level.
+
 ### D3 MCP server and agent manifest (S–M)
 Expose build, inspect, preview, checks and `reviseAsset` (once it exists) as
 MCP tools with JSON schemas. Errors and envelopes come back as structured

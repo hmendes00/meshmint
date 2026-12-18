@@ -195,18 +195,22 @@ async function inspect(root,a){
 async function build(root,a){
  const {buildAsync}=await lib(),{recipe,source}=await loadRecipe(root,a);
  const glbOnly=a.out.toLowerCase().endsWith('.glb'),out=await root.fresh(a.out,'$args.out',glbOnly?'file':'dir');
- const asset=await buildAsync(recipe,{strict:!!a.strict,instancing:a.instancing?'auto':'off'});
- const files=[];
- if(glbOnly){await root.writeNew(out,asset.glb,'$args.out');files.push(root.show(out));}
- else{
+ const asset=await buildAsync(recipe,{strict:!!a.strict,instancing:a.instancing?'auto':'off',...(a.engine?{engine:a.engine}:{})});
+ const files=[],glbName=glbOnly?basename(out):'model.glb',extra=asset.engine?asset.engine.files(glbName):[];
+ if(glbOnly){
+  await root.writeNew(out,asset.glb,'$args.out');files.push(root.show(out));
+  for(const f of extra){await root.writeNew(join(dirname(out),f.name),f.data,'$args.out');files.push(root.show(join(dirname(out),f.name)));}
+ }else{
   await root.makeDir(out,'$args.out');
   const put=async (name,data)=>{await root.writeNew(join(out,name),data,'$args.out');files.push(root.show(join(out,name)));};
   await put('model.glb',asset.glb);
   await put('report.json',JSON.stringify(asset.report,null,2)+'\n');
   if(a.recipeJson)await put('recipe.json',JSON.stringify(recipe,null,2)+'\n');
+  for(const f of extra)await put(f.name,f.data);
  }
- return envelope({ok:true,checked:['compile','glb-export',...(recipe.budget?['budget']:[]),...(a.strict?['strict']:[])],unchecked:[LOOK],
-  warnings:diagWarnings(asset.report.diagnostics),source,output:root.show(out),files,...brief(asset.report)});
+ const {checked=[],unchecked=[],warnings=[],...engine}=asset.engine?.report??{};
+ return envelope({ok:true,checked:['compile','glb-export',...(recipe.budget?['budget']:[]),...(a.strict?['strict']:[]),...checked],unchecked:[LOOK,...unchecked],
+  warnings:[...diagWarnings(asset.report.diagnostics),...warnings],source,output:root.show(out),files,...brief(asset.report),...(asset.engine?{engine:{...engine,import:glbName}}:{})});
 }
 
 async function preview(root,a){
@@ -298,9 +302,10 @@ async function patch(root,a){
 async function lod(root,a){
  const {buildLODs}=await lib(),{recipe,source}=await loadRecipe(root,a);
  const single=a.out.toLowerCase().endsWith('.glb');
+ if(single&&a.engine)fail('ARGUMENT','$args.out','With engine, give a new directory: the engine files sit next to the GLBs.');
  if(single&&a.levels.length!==1)fail('ARGUMENT','$args.out','A .glb output holds one level. Give one level, or a new directory for several.');
  const out=await root.fresh(a.out,'$args.out',single?'file':'dir');
- const series=await buildLODs(recipe,{levels:a.levels,...(a.parts?{parts:a.parts}:{}),strict:!!a.strict});
+ const series=await buildLODs(recipe,{levels:a.levels,...(a.parts?{parts:a.parts}:{}),strict:!!a.strict,...(a.engine?{engine:a.engine}:{})});
  const list=[series.base,...series.levels];
  const levels=list.map((l,i)=>({...(single?{}:{file:'lod'+i+'.glb'}),triangles:l.report.triangles,vertices:l.report.vertices,bytes:l.report.bytes,bounds:roundBounds(l.report.bounds),
   ...(i?{ratio:l.ratio,maxError:l.maxError,...(l.semantic?{semantic:l.semantic,collapseRatio:l.collapseRatio}:{}),
@@ -310,10 +315,14 @@ async function lod(root,a){
  else{
   await root.makeDir(out,'$args.out');
   for(const [i,l] of list.entries()){await root.writeNew(join(out,'lod'+i+'.glb'),l.glb,'$args.out');files.push(root.show(join(out,'lod'+i+'.glb')));}
-  await root.writeNew(join(out,'lod-report.json'),JSON.stringify({levels},null,2)+'\n','$args.out');files.push(root.show(join(out,'lod-report.json')));
+  // With an engine, model.glb holds every level in one scene (except for Unreal), plus any files the engine reads next to it.
+  const extra=series.combined?[{name:'model.glb',data:series.combined.glb},...series.combined.files('model.glb')]:[];
+  for(const f of extra){await root.writeNew(join(out,f.name),f.data,'$args.out');files.push(root.show(join(out,f.name)));}
+  await root.writeNew(join(out,'lod-report.json'),JSON.stringify({levels,...(series.engine?{engine:series.engine}:{})},null,2)+'\n','$args.out');files.push(root.show(join(out,'lod-report.json')));
  }
+ const {checked:_c,unchecked:_u,warnings:_w,...engine}=series.engine??{};
  return envelope({ok:series.ok,checked:series.checked,unchecked:[...series.unchecked,{area:'silhouette',reason:'Fewer sides or dropped parts change the outline unevenly around the asset.',enable:'Call preview on each level with orbit 8, or check kind lod-review.'}],
-  warnings:series.warnings,source,output:root.show(out),files,base:levels[0],levels:levels.slice(1)});
+  warnings:series.warnings,source,output:root.show(out),files,base:levels[0],levels:levels.slice(1),...(series.engine?{engine}:{})});
 }
 
 // Constraint-aware revision: search knobs for the best build that keeps and meets everything asked.
@@ -399,6 +408,7 @@ async function runCheck(root,a){
 
 // ---------------------------------------------------------------- tool table
 const boolean=description=>({type:'boolean',description});
+const ENGINE_PARAM={type:'string',enum:['godot','unity','unreal','three'],description:'Name colliders (and LODs) the way this engine\'s importer expects, so the asset imports with working collision and no manual fixes. The result lists what the engine does and what to verify there. See docs topic engines.'};
 const outDir='A new directory for the files, relative to the server root. It must not exist yet: outputs never overwrite. Use a fresh name each call (build-1, build-2, ...).';
 export const TOOLS=[
  {name:'docs',title:'Read MeshMint guides',
@@ -412,9 +422,10 @@ export const TOOLS=[
    part:{type:'string',description:'Part id whose named faces to list.'},face:{type:'string',description:'One face id of that part.'}},additionalProperties:false},
   annotations:{readOnlyHint:true,openWorldHint:false},run:inspect},
  {name:'build',title:'Build a recipe to GLB',
-  description:'Compile a recipe to a GLB. Give out as a new directory (writes model.glb and report.json, plus recipe.json for an inline recipe) or as a new .glb file path (writes only the GLB). Returns the output paths, triangles, bytes, materials, bounds and diagnostics. Existing files are never overwritten: pick a new name. Edit the recipe and build again rather than editing the GLB. After building, call preview to look at the result.',
+  description:'Compile a recipe to a GLB. Give out as a new directory (writes model.glb and report.json, plus recipe.json for an inline recipe) or as a new .glb file path (writes only the GLB). Returns the output paths, triangles, bytes, materials, bounds and diagnostics. Existing files are never overwritten: pick a new name. Edit the recipe and build again rather than editing the GLB. Set engine (godot, unity, unreal, three) when the asset goes into that engine: colliders get the names its importer turns into collision. After building, call preview to look at the result.',
   inputSchema:{type:'object',properties:{...recipeProps,out:{type:'string',description:'New directory, or new .glb path, relative to the server root.'},
-   strict:boolean('Fail on budget overruns and other warnings instead of reporting them.'),instancing:boolean('Export repeated parts with EXT_mesh_gpu_instancing (needs engine support).')},required:['out'],additionalProperties:false},
+   strict:boolean('Fail on budget overruns and other warnings instead of reporting them.'),instancing:boolean('Export repeated parts with EXT_mesh_gpu_instancing (needs engine support).'),
+   engine:ENGINE_PARAM},required:['out'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:build},
  {name:'preview',title:'See the asset',
   description:'Render lit PNG views of a recipe or GLB on the CPU (no browser) and return a labeled contact sheet as an image you can see, plus a JSON report: per-view camera, pixels per meter and covered pixels, and warnings such as PREVIEW_EMPTY. Default views are iso, front, right and top at 256 px each. Call it after every build or edit and look at the image: a passing report can still describe the wrong shape. Use orbit 8 to see all around (LODs, back-side defects), toon and outline for a cel look. Give out (a new directory) to also save the PNGs.',
@@ -435,12 +446,14 @@ export const TOOLS=[
    out:{type:'string',description:'New .json path for the patched recipe.'},strict:boolean('Fail on budget overruns and other warnings.')},additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:patch},
  {name:'lod',title:'Build LODs',
-  description:'Build lower-detail levels of a recipe. Each level has ratio (target share of the base triangles) and maxError (meters), and can first edit the recipe: drop (part ids or globs such as "rib-*"), sides (cap radial segments of round parts; keep 6 or more for props seen from all sides) and bevel false. Recipe edits reach low-poly targets; triangle collapse alone rarely does. out is a new directory (lod0.glb for the base, lod1.glb, ..., lod-report.json) or, for one level, a new .glb path. Returns per-level triangles, bounds and which edits ran. Then preview each level with orbit 8, or run check kind lod-review.',
+  description:'Build lower-detail levels of a recipe. Each level has ratio (target share of the base triangles) and maxError (meters), and can first edit the recipe: drop (part ids or globs such as "rib-*"), sides (cap radial segments of round parts; keep 6 or more for props seen from all sides) and bevel false. Recipe edits reach low-poly targets; triangle collapse alone rarely does. out is a new directory (lod0.glb for the base, lod1.glb, ..., lod-report.json) or, for one level, a new .glb path. Returns per-level triangles, bounds and which edits ran. Then preview each level with orbit 8, or run check kind lod-review. Set engine to also get model.glb with every level and its switch distances, ready for that engine (no manual LOD setup).',
   inputSchema:{type:'object',properties:{...recipeProps,
    levels:{type:'array',minItems:1,maxItems:8,items:{type:'object',properties:{ratio:{type:'number',minimum:0,maximum:1},maxError:{type:'number',minimum:0},
-    drop:{type:'array',items:{type:'string'}},sides:{type:'integer',minimum:3},bevel:{type:'boolean'}},required:['ratio','maxError'],additionalProperties:false}},
+    drop:{type:'array',items:{type:'string'}},sides:{type:'integer',minimum:3},bevel:{type:'boolean'},
+    distance:{type:'number',exclusiveMinimum:0,description:'With engine: meters from the asset center where this level starts. Give it on every level or none (default: where the asset fills 1/2^n of a 60° view).'}},required:['ratio','maxError'],additionalProperties:false}},
    parts:{type:'array',items:{type:'string'},description:'Limit triangle collapse to these part ids.'},
-   out:{type:'string',description:'New directory, or new .glb path for a single level.'},strict:boolean('Fail when a level misses its target.')},required:['levels','out'],additionalProperties:false},
+   out:{type:'string',description:'New directory, or new .glb path for a single level (directory only with engine).'},strict:boolean('Fail when a level misses its target.'),
+   engine:{...ENGINE_PARAM,description:ENGINE_PARAM.description+' With LODs, godot, unity and three also get model.glb holding every level, with switch distances; unreal gets per-level files.'}},required:['levels','out'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:lod},
  {name:'check',title:'Run an asset check',
   description:'Run one MeshMint check and return its report in the shared envelope (ok, checked, unchecked, warnings); ok false means the check failed. Kinds: revision-check compares an approved GLB (before) with a revision (after): markers, sockets, colliders, clips and budgets, with plan as the contract, e.g. {"profile":"art-only"} or {"profile":"materials-only","budget":{"triangles":3500}}. mesh-clearance tests that no visible triangle of glb enters play zones, plan {"zones":[{"id","min","max"}]}. route-clearance sweeps a body box along points against the GLB colliders. lod-review compares base and candidate silhouettes in fixed cameras with protected openings and landmarks (plan as in docs topic lod-review; rendered on the CPU). palette-audit lists used, unused and duplicate materials of a recipe. A pass covers only what checked lists.',

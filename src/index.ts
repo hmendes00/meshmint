@@ -7,6 +7,8 @@ import {initSolidKernel,type SolidKernel} from './solid.js';
 import {compileAsync} from './compile-async.js';
 import {minus} from './geometry.js';
 import type {Recipe,Report,V3} from './types.js';
+import {checkEngine,exportForEngine,type Engine,type EngineFile,type EngineReport} from './engine.js';
+export {ENGINES,type Engine,type EngineFile,type EngineReport,type EngineCollider,type EngineLOD} from './engine.js';
 export {applyFacePatch,diffFaces,diffFinishes} from './face-patch.js';
 export {define} from './types.js';
 export {VERSION} from './version.js';
@@ -20,6 +22,8 @@ export {initSolidKernel} from './solid.js';
 export type {SolidKernel} from './solid.js';
 export type {V2,V3,Transform,Shape,FaceEdit,FaceSurface,FaceSurfacePatch,FacePatch,MeshFace,FaceInfo,FaceTopology,BooleanOp,SolidOperand,UVOptions,Part,Group,Mirror,Use,Socket,Collider,SocketFrame,ColliderFrame,SkinBinding,JointWeight,JointRecipe,RigRecipe,MotionKey,OrientationKey,MotionTrack,MotionClip,NodeRecipe,Material,Budget,PointLightRecipe,Recipe,Bounds,Diagnostic,Report} from './types.js';
 export type Asset={glb:Uint8Array;report:Report;preview:(view?:View,width?:number)=>string;
+ /** Set when an engine preset was asked for: what it did, and files to write next to the GLB (by GLB file name). */
+ engine?:{report:EngineReport;files:(glb:string)=>EngineFile[]};
  posePreview:(clip:string,seconds:number,view?:View,width?:number)=>string;
  storyboard:(clip:string,seconds:readonly number[],view?:View,width?:number)=>string[];
 };
@@ -31,14 +35,21 @@ export type ExportOptions={
   * for engines or tools without that extension.
   */
  instancing?:'off'|'auto';
+ /**
+  * Name colliders (and, through buildLODs, LOD levels) the way one engine's importer expects.
+  * Omit for plain glTF, byte-identical to earlier releases. See examples/ENGINES.md.
+  */
+ engine?:Engine;
 };
-export function build(recipe:Recipe,{strict=false,kernel,instancing}:{strict?:boolean;kernel?:SolidKernel}&ExportOptions={}):Asset{
- return asset(compile(recipe,kernel),strict,instancing);
+export function build(recipe:Recipe,{strict=false,kernel,instancing,engine}:{strict?:boolean;kernel?:SolidKernel}&ExportOptions={}):Asset{
+ return asset(compile(recipe,kernel),strict,instancing,engine);
 }
-function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']='off'):Asset{
+function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']='off',engine?:Engine):Asset{
  if(instancing!=='off'&&instancing!=='auto')throw new RecipeError([{code:'EXPORT_INSTANCING',path:'$export.instancing',message:'Use off or auto.',severity:'error'}]);
+ const preset=engine===undefined?undefined:checkEngine(engine);
  const exported=instancing==='auto'?instanceNodes(s):undefined;
- const glb=makeGLB(exported?.scene??s),r=s.report,b=s.recipe.budget;r.bytes=glb.byteLength;
+ const forEngine=preset?exportForEngine(exported?.scene??s,preset):undefined;
+ const glb=makeGLB(forEngine?.scene??exported?.scene??s),r=s.report,b=s.recipe.budget;r.bytes=glb.byteLength;
  if(exported)r.instancing=exported.report;
  const limits=[['triangles',r.triangles,b?.triangles],['materials',r.materials,b?.materials],['textures',r.textures,b?.textures],['primitives',r.primitives,b?.primitives],['bytes',r.bytes,b?.bytes]] as const;
  for(const [key,actual,limit] of limits)if(limit!==undefined&&actual>limit){
@@ -51,7 +62,7 @@ function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']=
  if(strict&&r.diagnostics.length)throw new RecipeError(r.diagnostics);
  const find=(name:string)=>s.clips.find(c=>c.name===name)??(()=>{throw new RecipeError([{code:'ANIMATION_CLIP',path:'$.clips',message:'Unknown clip '+name+'. Use: '+r.animations.map(c=>c.name).join(', ')+'.',severity:'error'}])})();
  const pose=(clip:string,seconds:number)=>{const p=posed(s,find(clip),seconds);return {...p,report:{...p.report,name:p.report.name+' / '+clip+' @ '+seconds+'s'}}};
- return {glb,report:r,preview:(view,width)=>render(s,view,width),
+ return {glb,report:r,...(forEngine?{engine:{report:forEngine.report('model.glb'),files:forEngine.files}}:{}),preview:(view,width)=>render(s,view,width),
   posePreview:(clip,seconds,view,width)=>render(pose(clip,seconds),view,width),
   storyboard:(clip,seconds,view,width)=>{
    if(!seconds.length||seconds.length>12)throw RangeError('Provide one to twelve storyboard times.');
@@ -71,7 +82,7 @@ export function snapOffset(from:Report,fromId:string,to:Report,toId:string):V3{
 
 /** Loads the solid kernel only when a recipe uses CSG. */
 export async function buildAsync(recipe:Recipe,options:{strict?:boolean}&ExportOptions={}):Promise<Asset>{
- return asset(await compileAsync(recipe),options.strict??false,options.instancing);
+ return asset(await compileAsync(recipe),options.strict??false,options.instancing,options.engine);
 }
 
 export {createAtlas} from './atlas.js';

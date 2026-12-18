@@ -74,6 +74,17 @@ Use `lod` with recipe edits first (`drop` detail parts, `sides` no lower than
 6 for round parts seen from all sides), then let `ratio` collapse the rest.
 Preview the level with `orbit: 8` next to the base before calling it done.
 
+## Into a game engine
+
+When the asset goes into Godot, Unity, Unreal or three.js, pass `engine` to
+`build` and `lod`. Colliders get the names that engine's importer turns into
+collision, and `lod` writes `model.glb` with every level and its switch
+distances (set `distance` per level, or take the defaults). Tell the user
+which files to copy (`engine.import`, `files`) and which one-time helper, if
+any, the result lists in `engine.helpers`. `unchecked` names what only the
+engine can confirm: say so rather than claiming it works in the engine. See
+`docs` topic `engines`.
+
 ## Reading results
 
 Every result has `ok`, `checked`, `unchecked` and `warnings`. `isError` is set
