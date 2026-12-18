@@ -4,7 +4,7 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.93.0
 
 Reports that flag silently wrong output. GLB bytes are unchanged for existing
 recipes; reports gain warnings and fields, and `lod --engine` moves its
