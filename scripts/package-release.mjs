@@ -31,7 +31,7 @@ try{
  call(process.execPath,[join(root,'scripts/copy-solid-kernel.mjs'),join(sdk,'dist')],root);
  // A distribution is a runtime allowlist, never a copy of a workspace.
  const staticFiles=['cli.mjs','schema.json',
- 'LICENSE-earcut','LICENSE-manifold','LICENSE-meshoptimizer','LICENSE-three','LICENSE-xatlas',
+ 'LICENSE','LICENSE-earcut','LICENSE-manifold','LICENSE-meshoptimizer','LICENSE-three','LICENSE-xatlas',
  'examples/starter-lantern.json','examples/starter-ink.json','examples/starter-lantern-shots.json',
  'examples/INK-NPC.md','examples/PREVIEW.md','examples/ASSET-ASSURANCE.md','examples/OUTLINE-DOCTOR.md','examples/WALK-AUTHOR.md','examples/HERO-SCULPT.md','examples/FORM-BUILD.md','examples/RUIN-ARCH.md','examples/CORAL-GROWTH.md','examples/starter-ruin-form.json','examples/starter-coral-form.json','examples/ASSET-FIT.md','examples/KIT-RELEASE.md','kit-contract/command.mjs','examples/SCULPT-REVISION.md','examples/MESH-CLEARANCE.md','examples/COMPLEX-RIG.md','examples/starter-sculpt.json','examples/starter-sculpt-texture.json','examples/starter-reach.json','examples/starter-reach-plan.json','examples/ROUTE-CLEARANCE.md','examples/LOD-REVIEW.md','examples/ATLAS-BLEED.md','examples/SPRITE-PACK.md','examples/NPC-PROFILE.md','examples/starter-npc-profile.json','examples/PRODUCTION.md','examples/SIDE-ON.md','examples/LAYERED-ROOM.md','examples/ROOM-HANDOFF.md','examples/LIVE-ROOM.md','examples/CHARACTER-WORKFLOW.md','examples/CHARACTER-ART.md','examples/CHARACTER-REVISION.md','examples/character-warden.json','examples/character-warden-outfits.json',
  'examples/ink-npc.json','examples/ink-npc-sprites.json','engines/godot/room_physics.gd',
@@ -43,8 +43,9 @@ try{
  await copy('release-docs/RECIPES.md','docs/RECIPES.md');
  await copy('MIGRATION.md');
  await chmod(join(sdk,'cli.mjs'),0o755);
- const {name,version,description,type,bin,engines,exports}=pkg;
- const release={name,version,description,type,private:true,bin,engines,exports};
+ // The SDK is the npm package: it carries the public metadata and drops the repository's private flag.
+ const {name,version,description,license,repository,homepage,bugs,keywords,type,bin,engines,exports}=pkg;
+ const release={name,version,description,license,repository,homepage,bugs,keywords,type,bin,engines,exports};
  await writeFile(join(sdk,'package.json'),JSON.stringify(release,null,2)+'\n');
  const help=call(process.execPath,['cli.mjs','--help'],sdk);
  // Hand-written sections after the generated command list (## headings in docs/CLI.md) ship too.

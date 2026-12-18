@@ -56,6 +56,8 @@ console.log(report.triangles);
 
 The example assumes your TypeScript file is next to `dist/`; adapt the import path if your SDK lives elsewhere. For game runtime code, import only the player or engine adapter you need.
 
+MeshMint is [MIT licensed](LICENSE): use, modify and ship it in any project, open or closed source, as long as the license notice stays with copies of MeshMint itself. Recipes you write and the assets MeshMint builds from them (GLB, PNG, JSON) are yours, under whatever terms you choose.
+
 See [third-party notices](THIRD_PARTY.md) for bundled runtime licenses. Report fields, error codes and output changes between releases are listed in [migration notes](MIGRATION.md).
 
 This SDK is built from a source tree with its own unit and integration suite (430+ tests) and a release smoke run over the packed zip; those tests are not shipped in the SDK.

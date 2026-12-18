@@ -2,6 +2,29 @@
   "name": "meshmint",
   "version": "0.86.0",
   "description": "Headless TypeScript authoring for stylized game assets.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hmendes00/meshmint.git"
+  },
+  "homepage": "https://github.com/hmendes00/meshmint#readme",
+  "bugs": {
+    "url": "https://github.com/hmendes00/meshmint/issues"
+  },
+  "keywords": [
+    "gamedev",
+    "game-assets",
+    "glb",
+    "gltf",
+    "3d",
+    "low-poly",
+    "stylized",
+    "procedural",
+    "lod",
+    "sprites",
+    "mcp",
+    "ai-agents"
+  ],
   "directories": {
     "example": "examples",
     "test": "test"
