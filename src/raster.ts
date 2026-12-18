@@ -220,6 +220,53 @@ export function cameraBasis(position:V3,target:V3){
  return {x,y:[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]] as V3,z};
 }
 
+export type FixedCameraOptions={
+ /** Degrees around the vertical (+Y) axis through origin. 0 puts the camera on +Z, looking at the +Z (front) side; 90 puts it on +X.
+  * Yaw grows from +Z toward +X: counterclockwise seen from above. */
+ yaw?:number;
+ /** Degrees above the horizon, -85 to 85 (default 30). */
+ elevation?:number;
+ pixelsPerMeter:number;
+ /** Frame size in pixels. */
+ width:number;height:number;
+ /** Frame pixel where origin is drawn: x right and y down from the frame's top-left corner. Default [width/2, height*3/4]. */
+ pivot?:readonly number[];
+ /** World point drawn at the pivot, and the point the camera turns around (default [0,0,0]). */
+ origin?:readonly number[];
+};
+export type FixedCamera=RasterCamera&{near:number;far:number;yaw:number;elevation:number;pixelsPerMeter:number;pivot:[number,number];origin:V3;
+ /** Unit vector from origin toward the camera. */
+ from:V3};
+/** The orthographic camera sits this many meters from its target; near and far span the asset on both sides. */
+export const FIXED_CAMERA_DISTANCE=100;
+// Exact sine and cosine on the quarter turns, so 0/90/180/270 degree views have no 1e-17 drift.
+const sinCos=(deg:number):[number,number]=>{
+ const r=((deg%360)+360)%360;
+ if(r===0)return [0,1];if(r===90)return [1,0];if(r===180)return [0,-1];if(r===270)return [-1,0];
+ const t=deg*Math.PI/180;return [Math.sin(t),Math.cos(t)];
+};
+const r9=(x:number)=>+x.toFixed(9)||0;
+/**
+ * A fixed game camera: orthographic, `elevation` degrees down, turned `yaw` degrees around the vertical axis through `origin`,
+ * at `pixelsPerMeter`, with `origin` drawn at frame pixel `pivot` in every direction. The same math drives the sprite
+ * directions, preview's fixed views and capture shots made from it, so a game camera matches across them.
+ */
+export function fixedCamera(o:FixedCameraOptions,path='$camera'):FixedCamera{
+ const num=(v:unknown,p:string,lo:number,hi:number)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi?v:fail(p,`Use a number from ${lo} through ${hi}.`);
+ const yaw=num(o.yaw??0,path+'.yaw',-360,360),elevation=num(o.elevation??30,path+'.elevation',-85,85),ppm=num(o.pixelsPerMeter,path+'.pixelsPerMeter',.01,100000);
+ const w=num(o.width,path+'.width',1,8192),h=num(o.height,path+'.height',1,8192);
+ const pair=(v:unknown,n:number,p:string,msg:string)=>Array.isArray(v)&&v.length===n&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e6)?v as number[]:fail(p,msg);
+ const pivot=o.pivot===undefined?[w/2,h*3/4]:pair(o.pivot,2,path+'.pivot','Use [x,y] frame pixels: x right, y down from the top-left corner.');
+ const origin=(o.origin===undefined?[0,0,0]:pair(o.origin,3,path+'.origin','Use [x,y,z] in meters.')) as unknown as V3;
+ const [sy,cy]=sinCos(yaw),[se,ce]=sinCos(elevation);
+ const back:V3=[sy*ce,se,cy*ce],right:V3=[cy,0,-sy];
+ const up:V3=[back[1]*right[2]-back[2]*right[1],back[2]*right[0]-back[0]*right[2],back[0]*right[1]-back[1]*right[0]];
+ const dx=(w/2-pivot[0])/ppm,dy=(pivot[1]-h/2)/ppm,D=FIXED_CAMERA_DISTANCE;
+ const target=[0,1,2].map(i=>r9(origin[i]+right[i]*dx+up[i]*dy)) as unknown as V3;
+ return {position:[0,1,2].map(i=>r9(target[i]+back[i]*D)) as unknown as V3,target,orthoHeight:h/ppm,near:.01,far:2*D,
+  yaw,elevation,pixelsPerMeter:ppm,pivot:[pivot[0],pivot[1]],origin:[origin[0],origin[1],origin[2]],from:back.map(r9) as unknown as V3};
+}
+
 /** Draw a scene with one orthographic camera into straight-alpha sRGB RGBA. */
 export function rasterize(scene:RasterScene,camera:RasterCamera,o:RasterOptions):AtlasPixels&{supersample:number}{
  const ss=o.supersample??2,W=o.width*ss,H=o.height*ss,n=W*H;
@@ -369,7 +416,10 @@ export type PreviewOptions={
  orbit?:number;elevation?:number;
  /** Explicit orthographic cameras, as in capture shot files. */
  cameras?:readonly PreviewCamera[];
- size?:number;supersample?:number;
+ /** Fixed game cameras (see fixedCamera): one view per yaw, ids dir-0, dir-1, ..., at one elevation, scale and pivot. */
+ fixed?:{yaws?:readonly number[];elevation?:number;pixelsPerMeter:number;pivot?:readonly number[];origin?:readonly number[]};
+ /** Square view size in pixels (default 512); width and height override it per side for non-square frames. */
+ size?:number;width?:number;height?:number;supersample?:number;
  /** Share of the frame left empty on each side of auto-framed views (default 0.06). */
  margin?:number;
  background?:string;sheetBackground?:string;
@@ -390,11 +440,11 @@ export function drawLabel(img:AtlasPixels,text:string,x0:number,y0:number,scale:
 const rounded=(v:readonly number[])=>v.map(x=>+x.toFixed(6)) as unknown as V3;
 /** Lit orthographic PNG views of a compiled scene or GLB, plus a labeled contact sheet, with no browser. */
 export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={},codec?:Partial<BakeCodec>){
- const o=options,keys=['views','orbit','elevation','cameras','size','supersample','margin','background','sheetBackground','toon','outline','ambient','key','light'];
+ const o=options,keys=['views','orbit','elevation','cameras','fixed','size','width','height','supersample','margin','background','sheetBackground','toon','outline','ambient','key','light'];
  if(!o||typeof o!=='object'||Array.isArray(o))return fail('$preview','Expected preview options.');
  for(const k of Object.keys(o))if(!keys.includes(k))fail('$preview.'+k,'Unknown preview option. Use '+keys.join(', ')+'.');
  const num=(v:unknown,path:string,lo:number,hi:number,whole=false)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi&&(!whole||Number.isInteger(v))?v:fail(path,`Use a ${whole?'whole ':''}number from ${lo} through ${hi}.`);
- const size=num(o.size??512,'$preview.size',16,2048,true),margin=num(o.margin??.06,'$preview.margin',0,.45),elevation=num(o.elevation??30,'$preview.elevation',-89,89);
+ const size=num(o.size??512,'$preview.size',16,2048,true),W=num(o.width??size,'$preview.width',16,2048,true),H=num(o.height??size,'$preview.height',16,2048,true),margin=num(o.margin??.06,'$preview.margin',0,.45),elevation=num(o.elevation??30,'$preview.elevation',-89,89);
  const orbit=o.orbit===undefined?0:num(o.orbit,'$preview.orbit',1,36,true);
  let ss=num(o.supersample??2,'$preview.supersample',1,4,true);
  const toon=o.toon===undefined||o.toon===false?0:o.toon===true?3:num(o.toon,'$preview.toon',2,8,true);
@@ -409,11 +459,21 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
   if(o.outline.width!==undefined)num(o.outline.width,'$preview.outline.width',.5,8);
   if(o.outline.creaseDegrees!==undefined)num(o.outline.creaseDegrees,'$preview.outline.creaseDegrees',1,180);
  }
- const named=o.views??(orbit||o.cameras?.length?[]:['iso','front','right','top'] as const);
+ let fixed:{id:string;camera:FixedCamera}[]=[];
+ if(o.fixed!==undefined){
+  const f=o.fixed;
+  if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).some(k=>!['yaws','elevation','pixelsPerMeter','pivot','origin'].includes(k)))
+   fail('$preview.fixed','Use {pixelsPerMeter, yaws?, elevation?, pivot?, origin?}.');
+  const yaws=f.yaws??[0];
+  if(!Array.isArray(yaws)||yaws.length<1||yaws.length>36)fail('$preview.fixed.yaws','List 1–36 yaw angles in degrees.');
+  yaws.forEach((y,k)=>num(y,'$preview.fixed.yaws.'+k,-360,360));
+  fixed=yaws.map((yaw,k)=>({id:'dir-'+k,camera:fixedCamera({yaw,elevation:f.elevation,pixelsPerMeter:f.pixelsPerMeter,width:W,height:H,pivot:f.pivot,origin:f.origin},'$preview.fixed')}));
+ }
+ const named=o.views??(orbit||o.cameras?.length||fixed.length?[]:['iso','front','right','top'] as const);
  if(!Array.isArray(named)||named.some(v=>!previewViews.includes(v))||new Set(named).size!==named.length)fail('$preview.views','List distinct views from '+previewViews.join(', ')+'.');
  const cams=o.cameras??[];
  if(!Array.isArray(cams))fail('$preview.cameras','Use a list of {id, position, target, orthoHeight}.');
- const ids=new Set<string>([...named,...Array.from({length:orbit},(_,k)=>'orbit-'+k)]);
+ const ids=new Set<string>([...named,...Array.from({length:orbit},(_,k)=>'orbit-'+k),...fixed.map(f=>f.id)]);
  cams.forEach((c,i)=>{
   const p='$preview.cameras.'+i,v3=(x:unknown)=>Array.isArray(x)&&x.length===3&&x.every(Number.isFinite);
   if(!c||typeof c!=='object'||Object.keys(c).some(k=>!['id','position','target','orthoHeight','near','far'].includes(k)))fail(p,'Use {id, position, target, orthoHeight, near?, far?}.');
@@ -427,9 +487,9 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
  if(!ids.size)fail('$preview','Request at least one view, orbit turn or camera.');
  if(ids.size>48)fail('$preview','Use at most 48 views per preview.');
  const warnings:OutcomeWarning[]=[];
- if(size*size*ss*ss>4_194_304){
-  const fit=Math.max(1,Math.floor(2048/size));
-  if(o.supersample!==undefined)warnings.push({code:'PREVIEW_SUPERSAMPLE_REDUCED',path:'$preview.supersample',message:`A ${size} px view allows supersample ${fit}, not ${ss}.`});
+ if(W*H*ss*ss>4_194_304){
+  const fit=Math.max(1,Math.floor(Math.sqrt(4_194_304/(W*H))));
+  if(o.supersample!==undefined)warnings.push({code:'PREVIEW_SUPERSAMPLE_REDUCED',path:'$preview.supersample',message:`A ${W===H?W+' px':W+'x'+H} view allows supersample ${fit}, not ${ss}.`});
   ss=fit;
  }
  const glb=input instanceof Uint8Array?input:makeGLB(input),scene=readRasterScene(glb,codec?.decode?{decode:codec.decode}:undefined);
@@ -438,46 +498,49 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
  const auto:{id:string;dir:V3}[]=[...named.map(v=>({id:v as string,dir:directions[v as PreviewView]})),...Array.from({length:orbit},(_,k)=>{
   const t=2*Math.PI*k/orbit,e=elevation*Math.PI/180;return {id:'orbit-'+k,dir:[Math.sin(t)*Math.cos(e),Math.sin(e),Math.cos(t)*Math.cos(e)] as V3};})];
  // One shared scale for every auto view, so pixels per meter match across views and turns.
+ // A non-square frame fits the wider of the vertical extent and the horizontal extent scaled to the frame's height.
  let extent=0;
  for(const {dir} of auto){
   const {x,y}=cameraBasis(dir,[0,0,0]);
   for(const p of scene.prims)for(let i=0;i<p.pos.length;i+=3){
    const dx=p.pos[i]-c[0],dy=p.pos[i+1]-c[1],dz=p.pos[i+2]-c[2];
-   extent=Math.max(extent,Math.abs(dx*x[0]+dy*x[1]+dz*x[2]),Math.abs(dx*y[0]+dy*y[1]+dz*y[2]));
+   extent=Math.max(extent,Math.abs(dx*x[0]+dy*x[1]+dz*x[2])*(W===H?1:H/W),Math.abs(dx*y[0]+dy*y[1]+dz*y[2]));
   }
  }
  const orthoHeight=2*(extent||radius)/(1-2*margin);
  const cameras:{id:string;kind:string;camera:RasterCamera}[]=[
   ...auto.map(({id,dir})=>{const d=unit3(...dir),r=3*radius;return {id,kind:id.startsWith('orbit-')?'orbit':'view',camera:{position:[c[0]+d[0]*r,c[1]+d[1]*r,c[2]+d[2]*r] as V3,target:c,orthoHeight}};}),
-  ...cams.map(({id,...camera})=>({id,kind:'camera',camera}))];
- const raster:RasterOptions={width:size,height:size,supersample:ss,background:o.background,ambient:o.ambient,key:o.key,light:o.light,toon,outline:o.outline};
+  ...cams.map(({id,...camera})=>({id,kind:'camera',camera})),...fixed.map(({id,camera})=>({id,kind:'fixed',camera}))];
+ const raster:RasterOptions={width:W,height:H,supersample:ss,background:o.background,ambient:o.ambient,key:o.key,light:o.light,toon,outline:o.outline};
  const images:PreviewImage[]=[],rows:object[]=[];
  for(const {id,kind,camera} of cameras){
   const {supersample:_s,...pixels}=rasterize(scene,camera,raster),file=id+'.png';
-  let count=0,l=size,t=size,r=-1,bt=-1;const edges=new Set<string>(),alpha=o.background===undefined||o.background==='transparent';
-  if(alpha)for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(pixels.rgba[4*(y*size+x)+3]>=128){
+  let count=0,l=W,t=H,r=-1,bt=-1;const edges=new Set<string>(),alpha=o.background===undefined||o.background==='transparent';
+  if(alpha)for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(pixels.rgba[4*(y*W+x)+3]>=128){
    count++;l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);bt=Math.max(bt,y);
-   if(x===0)edges.add('left');if(x===size-1)edges.add('right');if(y===0)edges.add('top');if(y===size-1)edges.add('bottom');
+   if(x===0)edges.add('left');if(x===W-1)edges.add('right');if(y===0)edges.add('top');if(y===H-1)edges.add('bottom');
   }
   if(alpha&&!count)warnings.push({code:'PREVIEW_EMPTY',path:'$preview.'+(kind==='camera'?'cameras':'views'),message:`View ${id} shows nothing. Check the camera position, target and orthoHeight.`});
   if(edges.size)warnings.push({code:'PREVIEW_TOUCHES_FRAME',path:'$preview.cameras',message:`View ${id} touches the ${[...edges].join(', ')} edge; part of the asset may be cut off.`});
   images.push({id,file,camera,pixels,...(codec?.encode?{png:codec.encode(pixels)}:{})});
-  rows.push({id,kind,file,camera:{position:rounded(camera.position),target:rounded(camera.target),orthoHeight:+camera.orthoHeight.toFixed(6)},pixelsPerMeter:+(size/camera.orthoHeight).toFixed(4),
+  const game=kind==='fixed'?camera as FixedCamera:undefined;
+  rows.push({id,kind,file,camera:{position:rounded(camera.position),target:rounded(camera.target),orthoHeight:+camera.orthoHeight.toFixed(6)},pixelsPerMeter:+(H/camera.orthoHeight).toFixed(4),
+   ...(game?{yaw:game.yaw,elevation:game.elevation,pivot:game.pivot,origin:game.origin,from:game.from}:{}),
    ...(alpha?{foreground:{pixels:count,bounds:count?[l,t,r-l+1,bt-t+1]:null,edges:[...edges]}}:{})});
  }
- const columns=Math.ceil(Math.sqrt(images.length)),lines=Math.ceil(images.length/columns),f=Math.ceil(size*Math.max(columns,lines)/4096),cell=Math.floor(size/f),gap=2;
- const sw=columns*cell+(columns+1)*gap,sh=lines*cell+(lines+1)*gap,sheet:AtlasPixels={width:sw,height:sh,rgba:new Uint8Array(sw*sh*4)};
+ const columns=Math.ceil(Math.sqrt(images.length)),lines=Math.ceil(images.length/columns),f=Math.ceil(Math.max(W*columns,H*lines)/4096),cellW=Math.floor(W/f),cellH=Math.floor(H/f),cell=cellH,gap=2;
+ const sw=columns*cellW+(columns+1)*gap,sh=lines*cellH+(lines+1)*gap,sheet:AtlasPixels={width:sw,height:sh,rgba:new Uint8Array(sw*sh*4)};
  const bg=sheetBg.map(toByte);
  for(let i=0;i<sw*sh;i++)sheet.rgba.set([bg[0],bg[1],bg[2],255],4*i);
  images.forEach(({id,pixels},k)=>{
-  const ox=gap+(k%columns)*(cell+gap),oy=gap+Math.floor(k/columns)*(cell+gap);
-  for(let y=0;y<cell;y++)for(let x=0;x<cell;x++){
+  const ox=gap+(k%columns)*(cellW+gap),oy=gap+Math.floor(k/columns)*(cellH+gap);
+  for(let y=0;y<cellH;y++)for(let x=0;x<cellW;x++){
    const sum=[0,0,0,0];
-   for(let v=0;v<f;v++)for(let u=0;u<f;u++){const q=4*((y*f+v)*size+x*f+u),a=pixels.rgba[q+3];for(let ch=0;ch<3;ch++)sum[ch]+=pixels.rgba[q+ch]*a;sum[3]+=a;}
+   for(let v=0;v<f;v++)for(let u=0;u<f;u++){const q=4*((y*f+v)*W+x*f+u),a=pixels.rgba[q+3];for(let ch=0;ch<3;ch++)sum[ch]+=pixels.rgba[q+ch]*a;sum[3]+=a;}
    const a=sum[3]/(f*f*255),q=4*((oy+y)*sw+ox+x);
    for(let ch=0;ch<3;ch++)sheet.rgba[q+ch]=Math.round((sum[3]?sum[ch]/sum[3]:0)*a+bg[ch]*(1-a));
   }
-  drawLabel(sheet,id,ox,oy,cell>=192?2:1,cell);
+  drawLabel(sheet,id,ox,oy,Math.min(cellW,cellH)>=192?2:1,cellW);
  });
  const transparent=o.background===undefined||o.background==='transparent';
  const report={...outcome({ok:true,checked:['rest-pose-render',...(auto.length?['auto-framing']:[]),...(transparent?['frame-coverage']:[])],
@@ -487,8 +550,8 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
     ...(transparent?[]:[{area:'frame-coverage',reason:'A solid background hides the alpha coverage that empty and cropped views are measured from.',enable:'Use a transparent background.'}])
    ] as Unchecked[],warnings}),
   renderer:'meshmint-cpu',triangles:scene.triangles,bounds:{min:rounded(b.min),max:rounded(b.max),size:rounded(b.size)},
-  textures:scene.textures,size,supersample:ss,background:o.background??'transparent',toon:toon||false,outline:!!o.outline,light:o.light?'world':'camera',
-  views:rows,sheet:{file:'sheet.png',width:sw,height:sh,columns,rows:lines,cell,order:images.map(x=>x.id)}};
+  textures:scene.textures,size,...(W===H&&W===size?{}:{frame:[W,H]}),supersample:ss,background:o.background??'transparent',toon:toon||false,outline:!!o.outline,light:o.light?'world':'camera',
+  views:rows,sheet:{file:'sheet.png',width:sw,height:sh,columns,rows:lines,cell,...(cellW===cellH?{}:{cellSize:[cellW,cellH]}),order:images.map(x=>x.id)}};
  return {views:images,sheet:{pixels:sheet,...(codec?.encode?{png:codec.encode(sheet)}:{})},report:report as Outcome&typeof report};
 }
 

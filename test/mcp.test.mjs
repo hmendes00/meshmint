@@ -5,14 +5,14 @@ import {copyFile,mkdir,mkdtemp,readFile,readdir,rm,symlink,writeFile} from 'node
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {decodePng} from '../atlas/png.mjs';
+import {decodePng,encodePng} from '../atlas/png.mjs';
 
 const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
 const lantern=fileURLToPath(new URL('../examples/starter-lantern.json',import.meta.url));
 
 /** A minimal MCP client: one JSON-RPC message per line on the child's stdin and stdout. */
-function connect(root){
- const child=spawn(process.execPath,[cli,'mcp','--root',root],{stdio:['pipe','pipe','pipe']});
+function connect(root,env=process.env){
+ const child=spawn(process.execPath,[cli,'mcp','--root',root],{stdio:['pipe','pipe','pipe'],env});
  const lines=[],waiting=new Map();let buffer='',stderr='',next=1;
  child.stdout.setEncoding('utf8');
  child.stdout.on('data',chunk=>{
@@ -79,7 +79,7 @@ test('handshake negotiates the protocol version and answers ping',async()=>{
 
 test('tools/list: a small tool set, each with a description and a valid input schema',async()=>{
  const {tools}=(await server.request('tools/list')).result;
- assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','build_set','preview','patch','lod','check','revise']);
+ assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','build_set','preview','patch','lod','check','revise','sprites','recolor_sheet']);
  const types=['object','array','string','number','integer','boolean'];
  const walk=(s,path)=>{
   if(s.type!==undefined)assert.ok(types.includes(s.type),path+' type');
@@ -393,6 +393,47 @@ test('build_set and set previews keep to the root and never overwrite',async()=>
  refused(await server.call('preview',{set:['crates-1'],out:'set-look-1'}),'OUTPUT_EXISTS');
  refused(await server.call('preview',{set:['missing']}),'NOT_FOUND');
  refused(await server.call('build_set',{items:Array.from({length:65},()=>({recipeJson:crate}))}),'ARGUMENT');
+});
+
+test('sprites bakes a still prop in eight directions on the CPU and returns the sheet as an image',async()=>{
+ const r=await server.call('sprites',{recipe:'lantern.json',settings:{width:96,height:128,pixelsPerMeter:60,pivot:[48,100],directions:8,renderer:'cpu'},out:'sprites/lantern-8'});
+ const v=structured(r);
+ assert.equal(v.ok,true);assert.equal(v.renderer,'meshmint-cpu');assert.deepEqual(v.directions,[0,45,90,135,180,225,270,315]);
+ assert.deepEqual(v.files,['sprites/lantern-8/sheet.png','sprites/lantern-8/sprite-sheet.json']);
+ const png=decodePng(Buffer.from(r.content.find(c=>c.type==='image').data,'base64'));
+ assert.deepEqual([png.width,png.height],[8*96,128]);
+ const m=JSON.parse(await readFile(join(root,'sprites/lantern-8/sprite-sheet.json'),'utf8'));
+ assert.equal(m.format,'meshmint.sprite-directions.v1');assert.equal(m.directions.list[2].sees,'+X');
+ refused(await server.call('sprites',{recipe:'lantern.json',settings:{pixelsPerMeter:60,directions:8,renderer:'cpu'},out:'sprites/lantern-8'}),'OUTPUT_EXISTS');
+ refused(await server.call('sprites',{glb:'link/x.glb',settings:{pixelsPerMeter:60,directions:8,renderer:'cpu'},out:'sprites/x'}),'PATH_OUTSIDE_ROOT');
+});
+
+test('sprites without MESHMINT_CHROME refuses Chromium bakes at once with what to set',async()=>{
+ const env={...process.env};delete env.MESHMINT_CHROME;
+ const bare=connect(root,env);
+ try{
+  const d=refused(await bare.call('sprites',{recipe:'lantern.json',settings:{pixelsPerMeter:60,directions:8},out:'sprites/needs-chrome'}),'CHROMIUM_REQUIRED');
+  assert.match(d.message,/MESHMINT_CHROME/);assert.match(d.message,/"cpu"/);assert.equal(d.path,'$args.settings.renderer');
+  await assert.rejects(readFile(join(root,'sprites/needs-chrome/sprite-sheet.json')));
+ }finally{await bare.close();}
+});
+
+test('recolor_sheet recolors one part through its mask and keeps alpha and the other pixels',async()=>{
+ const row=(...px)=>Uint8Array.from([...px,...Array(16).fill(0)]);
+ await mkdir(join(root,'shipped'),{recursive:true});
+ await writeFile(join(root,'shipped/sheet.png'),encodePng({width:4,height:2,rgba:row(90,40,200,255, 90,40,200,255, 90,40,200,128, 10,20,30,255)}));
+ await writeFile(join(root,'shipped/sheet-masks.png'),encodePng({width:4,height:2,rgba:row(255,0,0,255, 0,255,0,255, 255,0,0,128, 0,0,0,0)}));
+ await writeFile(join(root,'shipped/sprite-sheet.json'),JSON.stringify({format:'meshmint.sprite-directions.v1',image:'sheet.png',
+  masks:{image:'sheet-masks.png',encoding:'meshmint.part-id.v1',parts:[{id:'brew',color:'#ff0000'},{id:'emblem',color:'#00ff00'}]}}));
+ const r=await server.call('recolor_sheet',{sheet:'shipped/sheet.png',manifest:'shipped/sprite-sheet.json',parts:{brew:'#6fd23c'},out:'shipped/poison.png'});
+ const v=structured(r);
+ assert.equal(v.ok,true);assert.deepEqual(v.parts.brew,{color:'#6fd23c',pixels:2,edgePixels:0});assert.equal(v.output,'shipped/poison.png');
+ const png=decodePng(await readFile(join(root,'shipped/poison.png')));
+ assert.deepEqual([...png.rgba.subarray(0,16)],[0x6f,0xd2,0x3c,255, 90,40,200,255, 0x6f,0xd2,0x3c,128, 10,20,30,255]);
+ assert.ok(r.content.some(c=>c.type==='image'));
+ refused(await server.call('recolor_sheet',{sheet:'shipped/sheet.png',manifest:'shipped/sprite-sheet.json',parts:{brew:'#6fd23c'},out:'shipped/poison.png'}),'OUTPUT_EXISTS');
+ refused(await server.call('recolor_sheet',{sheet:'shipped/sheet.png',manifest:'shipped/sprite-sheet.json',parts:{rim:'#6fd23c'},out:'shipped/rim.png'}),'RECOLOR');
+ refused(await server.call('recolor_sheet',{sheet:'link/sheet.png',manifest:'shipped/sprite-sheet.json',parts:{brew:'#6fd23c'},out:'shipped/o.png'}),'PATH_OUTSIDE_ROOT');
 });
 
 test('protocol errors: unknown method, unknown tool, malformed JSON',async()=>{

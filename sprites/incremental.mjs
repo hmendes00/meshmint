@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 
 export const spriteDigest=b=>createHash('sha256').update(b).digest('hex');
 const signature=v=>spriteDigest(JSON.stringify(v));
-const files=['command.mjs','incremental.mjs','trim.mjs','camera.mjs','../atlas/png.mjs','../capture/command.mjs','../capture/page.mjs','../capture/mask.mjs','../dist/ink-sprite.js','../dist/character-art.js','../dist/vendor/render/build/three.module.js','../dist/vendor/render/build/three.core.js',...['loaders/GLTFLoader.js','environments/RoomEnvironment.js','utils/SkeletonUtils.js','utils/BufferGeometryUtils.js'].map(f=>'../dist/vendor/render/examples/jsm/'+f)];
+const files=['command.mjs','recolor.mjs','incremental.mjs','trim.mjs','camera.mjs','../atlas/png.mjs','../capture/command.mjs','../capture/page.mjs','../capture/mask.mjs','../dist/ink-sprite.js','../dist/character-art.js','../dist/vendor/render/build/three.module.js','../dist/vendor/render/build/three.core.js',...['loaders/GLTFLoader.js','environments/RoomEnvironment.js','utils/SkeletonUtils.js','utils/BufferGeometryUtils.js'].map(f=>'../dist/vendor/render/examples/jsm/'+f)];
 async function localFile(path,max){
  const info=await lstat(path);
  if(!info.isFile()||info.size>max)throw Error('Not a bounded ordinary cache file.');

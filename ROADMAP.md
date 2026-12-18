@@ -489,7 +489,9 @@ What it showed:
   plausible wrong answer. The suite now measures cost more than capability.
   The next useful signals are (a) the same tasks with no MeshMint, and
   (b) tasks that span several assets and revisions in one session.
-- **SDK gaps found while writing the tasks (not yet fixed):** `sprites`
+- **SDK gaps found while writing the tasks** (the sprite, capture, preview
+  camera, recolor and MCP sprite gaps are addressed in Unreleased; see
+  MIGRATION.md): `sprites`
   refuses static props (no animation clip) and takes one camera direction
   per run, so an 8-direction sheet means 8 runs and the agent's own PNG
   code; `capture` allows at most 5 views per run; the `preview` CLI cannot

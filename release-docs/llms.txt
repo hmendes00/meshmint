@@ -11,6 +11,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - examples/SETS.md: `build_set` builds up to 64 related assets in one MCP call (recipe files, inline recipes, or one base recipe with knob values) with duplicate, palette, budget and ground checks; `preview` with `set` shows them on one labeled sheet
 - examples/NPC-PROFILE.md: reuse a cast style or audit finished sprites from another tool
 - examples/INK-NPC.md: sprite baking and playback
+- examples/SPRITE-DIRECTIONS.md: `sprites` with `directions` bakes 4/8/16 directions at a fixed game camera onto one sheet and one manifest (props without clips bake as a still pose, with no browser through `"renderer": "cpu"`); `recolor-sheet` recolors named parts of a shipped sheet through part masks, keeping alpha and other pixels byte-identical
 - examples/LAYERED-ROOM.md and examples/ROOM-HANDOFF.md: room art, cameras, and export
 - examples/LIVE-ROOM.md: package and render the same room live in the browser
 
@@ -20,7 +21,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - examples/WALK-AUTHOR.md: design side-on walk or run poses, airborne windows and planted boot contacts
 
 - examples/ENGINES.md: `--engine godot|unity|unreal|three` on build and lod; collider names, one multi-LOD file and switch distances that each engine imports with no manual fixes
-- examples/PREVIEW.md: lit PNG views, orbit turns and a contact sheet of a recipe or GLB with no browser; toon and outline looks; browser-free lod-review
+- examples/PREVIEW.md: lit PNG views, orbit turns and a contact sheet of a recipe or GLB with no browser; a fixed game camera (`--ppm`, `--yaw`, `--pivot`, non-square `--width`/`--height`); toon and outline looks; browser-free lod-review
 - examples/HERO-SCULPT.md: author and compile editable organic sculpt plans; bake one to a UV-mapped, normal-mapped low mesh (sculpt-texture)
 - examples/COMPLEX-RIG.md: bake constrained 3D articulated clips without replacing unrelated channels
 

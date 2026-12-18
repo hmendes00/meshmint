@@ -171,7 +171,7 @@ async function docs(a){
  const file=topics[topic];
  if(!file||!await exists(join(SDK,file)))fail('DOCS_UNKNOWN','$args.topic',`No guide named ${a.topic}. Call docs with topic "index" for the list.`);
  const text=await readFile(join(SDK,file),'utf8');
- const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, build_set for many assets at once, inspect, preview, patch, lod, revise (for `meshmint revise`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
+ const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, build_set for many assets at once, inspect, preview, patch, lod, revise (for `meshmint revise`), sprites (for `meshmint sprites`), recolor_sheet (for `meshmint recolor-sheet`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
  return {text:text+(['skill','mcp','sets'].includes(topic)?'':note),value:{ok:true,topic,file}};
 }
 
@@ -261,7 +261,7 @@ async function preview(root,a){
  }
  const out=a.out===undefined?undefined:await root.fresh(a.out,'$args.out','dir');
  const options={size:a.size??256};
- for(const key of ['views','orbit','elevation','toon','outline','background'])if(a[key]!==undefined)options[key]=a[key];
+ for(const key of ['views','orbit','elevation','toon','outline','background','fixed','width','height'])if(a[key]!==undefined)options[key]=a[key];
  const {views,sheet,report}=renderPreview(glb,options,png);
  const files=[];
  if(out){
@@ -272,7 +272,7 @@ async function preview(root,a){
  const value=envelope({...report,warnings:[...built,...report.warnings],source,input:k==='glb'?'glb':'recipe',...(out?{output:root.show(out),files}:{})});
  if(out)await root.writeNew(join(out,'report.json'),JSON.stringify(value,null,2)+'\n','$args.out');
  const b=report.bounds.size.map(x=>+x.toFixed(3));
- const summary=`Preview of ${source}: ${report.sheet.order.join(', ')} at ${report.size} px; ${report.triangles} triangles; size ${b.join(' x ')} m (x, y, z). `+
+ const summary=`Preview of ${source}: ${report.sheet.order.join(', ')} at ${report.frame?report.frame.join('x'):report.size} px; ${report.triangles} triangles; size ${b.join(' x ')} m (x, y, z). `+
   `The attached contact sheet (${report.sheet.width}x${report.sheet.height}) shows the views left to right, top to bottom. Check it against what you meant to make.`+
   (value.warnings.length?' Warnings: '+value.warnings.map(w=>w.code).join(', ')+'.':'');
  return {value,content:[{type:'text',text:summary},{type:'image',data:Buffer.from(sheet.png).toString('base64'),mimeType:'image/png'}]};
@@ -389,6 +389,63 @@ async function revise(root,a){
 
 // ---------------------------------------------------------------- sets
 // Many related assets in one call: each item builds on its own, so one bad item never stops the rest.
+// ---------------------------------------------------------------- sprites
+// Chromium bakes need MESHMINT_CHROME; without it the tool refuses at once instead of searching PATH and waiting on a browser.
+const CHROME_HINT='Set MESHMINT_CHROME to a Chromium or Chrome Headless Shell executable in the MCP server\'s environment and restart the server (inside an already isolated container only, also MESHMINT_CHROME_NO_SANDBOX=1).';
+const IMAGE_LIMIT=2*1024*1024;
+async function sprites(root,a){
+ const k=exactlyOne(a,['glb','recipe','recipeJson']),s=exactlyOne(a,['settings','settingsFile']);
+ const settings=s==='settings'?a.settings:await root.json(a.settingsFile,'$args.settingsFile');
+ if(!isObject(settings))fail('ARGUMENT','$args.'+s,'Expected sprite settings: an object.');
+ const directional=Object.hasOwn(settings,'directions'),renderer=settings.renderer??'chromium';
+ if(renderer==='chromium'&&!process.env.MESHMINT_CHROME)
+  fail('CHROMIUM_REQUIRED','$args.'+s+(directional?'.renderer':''),'This bake renders in Chromium, which is not configured. '+CHROME_HINT+
+   (directional?' A still prop (no clips, no masks) can bake without a browser: set renderer to "cpu".':' Still props can bake without a browser with directions and renderer "cpu".'));
+ const out=await root.fresh(a.out,'$args.out','dir');
+ const {spriteSheet}=await import('../sprites/command.mjs');
+ let asset,source,built=[],scratch;
+ try{
+  if(k==='glb'){asset=await root.inside(a.glb,'$args.glb');source=a.glb;await root.read(a.glb,'$args.glb');}
+  else{
+   const {buildAsync}=await lib(),r=await loadRecipe(root,a),model=await buildAsync(r.recipe,{strict:false});
+   scratch=await mkdtemp(join(tmpdir(),'meshmint-mcp-sprites-'));asset=join(scratch,'model.glb');
+   await writeFile(asset,model.glb);source=r.source;built=diagWarnings(model.report.diagnostics);
+  }
+  await mkdir(dirname(out),{recursive:true});
+  const report=await spriteSheet(asset,settings,out);
+  const manifest=JSON.parse(await readFile(join(out,'sprite-sheet.json'),'utf8'));
+  const files=(await readdir(out)).sort().map(f=>root.show(join(out,f)));
+  const image=manifest.image??Object.values(manifest.clips)[0]?.image,png=image?await readFile(join(out,image)):undefined;
+  const cpu=report.renderer==='meshmint-cpu';
+  const value=envelope({ok:true,checked:['frame-visible','frame-margin',...(manifest.seams||Object.values(manifest.clips).some(c=>c.seam)?['loop-seam']:[]),...(manifest.masks?['part-masks']:[])],
+   unchecked:[{...LOOK,enable:'Look at the attached sheet: every frame should show the whole asset, turning the way the manifest\'s directions say.'},
+    ...(cpu&&settings.lighting==='pbr'?[{area:'pbr-shading',reason:'The CPU renderer approximates pbr as a Lambert key light plus ambient.',enable:'Bake with renderer chromium and MESHMINT_CHROME for engine-like shading.'}]:[])],
+   warnings:[...built,...(report.warnings??[])],source,...report,output:root.show(out),files,manifest:root.show(join(out,'sprite-sheet.json'))});
+  const what=report.format==='meshmint.sprite-directions.v1'?`${report.frames} frames (${report.clips.join(', ')} in ${report.directions.length} directions, yaws ${report.directions.join(', ')}) on one ${report.sheetSize.join('x')} sheet`:
+   `${Object.keys(report.clips).length} clip sheet(s): ${Object.entries(report.clips).map(([id,c])=>id+' '+c.frames+' frames').join(', ')}`;
+  const text=`Baked ${source} with ${report.renderer??'chromium'}: ${what}, ${report.frameSize.join('x')} px frames, pivot ${report.pivot.join(',')}, ${report.pixelsPerMeter} px/m.`+
+   (png&&png.length<=IMAGE_LIMIT?` The attached image is ${image}; check that each frame shows the asset whole and facing the right way.`:'')+
+   (manifest.masks?` Part masks: ${manifest.masks.image??'per clip'} (${manifest.masks.parts.map(p=>p.id).join(', ')}), for recolor_sheet.`:'');
+  return {value,content:[{type:'text',text},...(png&&png.length<=IMAGE_LIMIT?[{type:'image',data:png.toString('base64'),mimeType:'image/png'}]:[])]};
+ }finally{if(scratch)await rm(scratch,{recursive:true,force:true});}
+}
+async function recolorSheetTool(root,a){
+ const {recolorSheet,maskOf}=await import('../sprites/recolor.mjs');
+ if(!a.out.toLowerCase().endsWith('.png'))fail('ARGUMENT','$args.out','Write the recolored sheet to a new .png path.');
+ const sheet=await root.inside(a.sheet,'$args.sheet'),manifestPath=await root.inside(a.manifest,'$args.manifest');
+ await root.read(a.sheet,'$args.sheet');
+ const legend=maskOf(await root.json(a.manifest,'$args.manifest'),a.clip);
+ // The mask image sits next to the manifest; it must stay inside the root too.
+ await root.read(root.show(join(dirname(manifestPath),legend.image)),'$args.manifest');
+ const out=await root.fresh(a.out,'$args.out','file');
+ const report=await recolorSheet(sheet,manifestPath,out,{parts:a.parts,mode:a.mode,clip:a.clip});
+ const png=await readFile(out);
+ const value=envelope({...report,output:root.show(out),sheet:a.sheet,manifest:a.manifest});
+ const text=`Recolored ${Object.entries(report.parts).map(([id,p])=>`${id} to ${p.color} (${p.pixels} pixels, ${p.edgePixels} blended at edges)`).join(', ')} in ${a.sheet}; alpha and every other pixel are unchanged. Saved ${value.output}.`+
+  (value.warnings.length?' Warnings: '+value.warnings.map(w=>w.code).join(', ')+'.':'');
+ return {value,content:[{type:'text',text},...(png.length<=IMAGE_LIMIT?[{type:'image',data:png.toString('base64'),mimeType:'image/png'}]:[])]};
+}
+
 const SET_MAX=64;
 const itemName=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const slug=s=>String(s??'').toLowerCase().replace(/[^a-z0-9_-]+/g,'-').replace(/^[-_]+|-+$/g,'').slice(0,64);
@@ -628,7 +685,7 @@ export const TOOLS=[
    required:['items'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:buildSet},
  {name:'preview',title:'See the asset',
-  description:'Render lit PNG views of a recipe or GLB on the CPU (no browser) and return a labeled contact sheet as an image you can see, plus a JSON report: per-view camera, pixels per meter and covered pixels, and warnings such as PREVIEW_EMPTY. Default views are iso, front, right and top at 256 px each. Call it after every build or edit and look at the image: a passing report can still describe the wrong shape. Use orbit 8 to see all around (LODs, back-side defects), toon and outline for a cel look. Give out (a new directory) to also save the PNGs. For a set of assets, give set instead (recipes, GLBs or a build_set output directory): one labeled grid with one iso thumbnail per item, at one shared scale so sizes compare, sized to stay small (about 25 KB of base64 for 30 props).',
+  description:'Render lit PNG views of a recipe or GLB on the CPU (no browser) and return a labeled contact sheet as an image you can see, plus a JSON report: per-view camera, pixels per meter and covered pixels, and warnings such as PREVIEW_EMPTY. Default views are iso, front, right and top at 256 px each. Call it after every build or edit and look at the image: a passing report can still describe the wrong shape. Use orbit 8 to see all around (LODs, back-side defects), toon and outline for a cel look. To see the asset through a game\'s fixed camera, give fixed {pixelsPerMeter, yaws, elevation, pivot} with width and height. Give out (a new directory) to also save the PNGs. For a set of assets, give set instead (recipes, GLBs or a build_set output directory): one labeled grid with one iso thumbnail per item, at one shared scale so sizes compare, sized to stay small (about 25 KB of base64 for 30 props).',
   inputSchema:{type:'object',properties:{...recipeProps,glb:{type:'string',description:'Path to a GLB to render instead of a recipe.'},
    set:{type:'array',items:{type:'string'},minItems:1,maxItems:SET_MAX,description:'Instead of one asset: recipe paths, GLB paths or directories (every .glb inside, such as a build_set output), drawn as one labeled grid of thumbnails, up to 64 items. size is then the thumbnail size (default by count: 96 px for 13-36 items).'},
    frame:{type:'string',enum:['shared','each'],description:'With set: shared (default) draws every item at one scale so sizes compare; each fills every cell.'},
@@ -636,6 +693,11 @@ export const TOOLS=[
    orbit:{type:'integer',minimum:1,maximum:36,description:'Add N turns evenly spaced around Y, starting at the front. Without views, only the turns are drawn.'},
    elevation:{type:'number',minimum:-89,maximum:89,description:'Degrees above the horizon for orbit turns, default 30.'},
    size:{type:'integer',minimum:16,maximum:1024,description:'Pixels per square view, default 256. Larger sizes make larger images.'},
+   width:{type:'integer',minimum:16,maximum:1024,description:'Frame width in pixels, for non-square views (default size).'},height:{type:'integer',minimum:16,maximum:1024,description:'Frame height in pixels, for non-square views (default size).'},
+   fixed:{type:'object',description:'A fixed game camera instead of auto-framing: one orthographic view per yaw (ids dir-0, dir-1, ...) at one scale, with origin drawn at the same frame pixel in every view. Yaw 0 looks at the +Z front, 90 from +X; yaw grows from +Z toward +X (counterclockwise seen from above).',
+    properties:{pixelsPerMeter:{type:'number',minimum:0.01,description:'The game camera\'s scale.'},yaws:{type:'array',items:{type:'number'},minItems:1,maxItems:36,description:'Degrees, default [0].'},
+     elevation:{type:'number',minimum:-85,maximum:85,description:'Degrees down from the horizon, default 30.'},pivot:{type:'array',items:{type:'number'},minItems:2,maxItems:2,description:'Frame pixel [x,y] (x right, y down from the top-left) where origin is drawn; default [width/2, height*3/4].'},
+     origin:{type:'array',items:{type:'number'},minItems:3,maxItems:3,description:'World point drawn at the pivot, default [0,0,0].'}},required:['pixelsPerMeter'],additionalProperties:false},
    toon:boolean('Three flat light bands instead of smooth shading.'),outline:boolean('Dark lines at silhouettes and sharp creases.'),
    background:{type:'string',description:'"transparent" (default) or #rrggbb.'},out:{type:'string',description:'Optional new directory to save every view, sheet.png and report.json.'}},additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:preview},
@@ -673,6 +735,22 @@ export const TOOLS=[
    size:{type:'integer',minimum:32,maximum:1024,description:'Pixels per preview view, default 256.'},
    out:{type:'string',description:'Optional new directory for recipe.json, model.glb, report.json and, with preview, before.png, after.png and compare.png.'}},additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:revise},
+ {name:'sprites',title:'Bake a sprite sheet',
+  description:'Bake a GLB (or a recipe, built first) into a sprite sheet for a 2D-look game: settings as in examples/SPRITE-PACK.md. With settings.directions (8, {"count":8,"startYaw":0} or {"yaws":[...]}) it writes ONE sheet.png and sprite-sheet.json with every clip in every direction at a fixed game camera: pixelsPerMeter, elevation (default 30), pivot (the frame pixel where origin is drawn) and width/height. Direction yaw 0 looks at the asset\'s +Z front; yaw grows from +Z toward +X (counterclockwise seen from above); the manifest lists each direction\'s yaw, the side it sees and the camera vector, and frames as {clip, direction, yaw, frame, rect}. Without clips it bakes the still pose (props). masks [{"id","nodes"}] adds sheet-masks.png, a pixel-aligned part-ID sheet for recolor_sheet. renderer "cpu" bakes still props without a browser; everything else renders in Chromium and needs MESHMINT_CHROME (error CHROMIUM_REQUIRED otherwise). Returns the manifest summary and the sheet as an image. out is a new directory.',
+  inputSchema:{type:'object',properties:{glb:{type:'string',description:'Path to the GLB to bake.'},...recipeProps,
+   settings:{type:'object',description:'Inline sprite settings, e.g. {"width":128,"height":128,"pixelsPerMeter":40,"elevation":30,"pivot":[64,104],"directions":8}.'},
+   settingsFile:{type:'string',description:'Path to the sprite settings JSON instead of settings.'},
+   out:{type:'string',description:'New directory for the sheet(s) and sprite-sheet.json.'}},required:['out'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:sprites},
+ {name:'recolor_sheet',title:'Recolor parts of a sprite sheet',
+  description:'Recolor named parts of an existing sprite sheet on the CPU (no browser), using the part masks a sprites bake wrote (settings.masks). Give the sheet PNG (the shipped one, or the bake\'s own), the bake\'s sprite-sheet.json as manifest, and parts as {"brew":"#6fd23c"}. Only pixels of the named parts change; alpha stays byte-identical and every other pixel keeps its exact color, so parts that share a material (a banner emblem and the brew) stay apart. Edge pixels blend by coverage. mode "replace" (default) paints the flat color; "shade" keeps each pixel\'s lightness relative to the part, for lit sheets. The mask must come from the same camera and layout as the sheet: a sheet of another size is refused (MASK_SIZE) and mask pixels on transparent sheet pixels are a MASK_MISALIGNED warning. Returns per-part pixel counts and the new sheet as an image. out is a new .png path.',
+  inputSchema:{type:'object',properties:{sheet:{type:'string',description:'Path to the sheet PNG to recolor.'},
+   manifest:{type:'string',description:'Path to the sprite-sheet.json whose masks match the sheet.'},
+   parts:{type:'object',description:'Part id to new #rrggbb color, e.g. {"brew":"#6fd23c"}.'},
+   mode:{type:'string',enum:['replace','shade'],description:'replace (default) paints the flat color; shade keeps the shading.'},
+   clip:{type:'string',description:'For a per-clip (non-directions) bake with several clips: which clip sheet this is.'},
+   out:{type:'string',description:'New .png path for the recolored sheet.'}},required:['sheet','manifest','parts','out'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:recolorSheetTool},
 ];
 const listed=TOOLS.map(({run,...t})=>t);
 
@@ -693,7 +771,7 @@ async function callTool(root,params){
  }
 }
 
-const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. For a set of related assets, build_set builds and checks them in one call and preview with set shows them on one sheet. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
+const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. For a set of related assets, build_set builds and checks them in one call and preview with set shows them on one sheet. For 2D-look games, sprites bakes every direction of an asset at a fixed game camera onto one sheet, and recolor_sheet recolors named parts of a sheet without a browser. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
 
 export async function handle(root,msg,version){
  if(isObject(msg)&&msg.method===undefined&&('result' in msg||'error' in msg))return undefined; // a reply to nothing we asked

@@ -1,5 +1,8 @@
 # Verify a sprite repack against the reviewed atlas
 
+To bake a sheet in 4, 8 or 16 directions at a game's fixed camera, or to
+recolor parts of a shipped sheet, see [sprites in every direction](SPRITE-DIRECTIONS.md).
+
 Use `sprite-equivalence` after a texture packer, not instead of your engine playback test. It compares the real shipped PNG pixels with a MeshMint `sprite-sheet.json` and its source PNGs. Trimming, rotating a stored crop, putting clips on a shared texture, using any physical slot order, and reusing an identical crop are allowed. The chronological frames, cue order and seconds, duration, loop flag, and logical pivots must stay unchanged.
 
 ```sh

@@ -4,6 +4,86 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Sprite sheets for 2D-look games built in 3D. All changes are additive:
+existing settings, manifests and outputs are unchanged. See
+examples/SPRITE-DIRECTIONS.md.
+
+### `sprites`
+- A GLB without animation clips no longer fails ("No named animation clips
+  in this GLB."). Omitting `clips` bakes the rest pose as one still frame:
+  clip id `still`, with `"still": true, "pose": "rest"`, `duration` 0 and
+  `loop` false in the manifest (no `requestedFps`/`sampleRate`). This also
+  applies to a GLB that has clips. A requested clip on a GLB without clips
+  fails at `$sprites.clips.N.clip` and says to omit clips.
+- New `directions` setting (a count 1–16, `{count, startYaw}` or
+  `{yaws: [...]}`) selects a new mode and a new manifest format,
+  `meshmint.sprite-directions.v1`: one `sheet.png` and one
+  `sprite-sheet.json` holding every clip in every direction. The camera is
+  fixed: `pixelsPerMeter` (or `orthoHeight`), `elevation` (default 30),
+  `pivot` (frame pixel of `origin`, default `[width/2, height*3/4]`),
+  `width`/`height` (64–1024, default 128). Yaw 0 puts the camera on +Z; yaw
+  grows from +Z toward +X (counterclockwise seen from above). The manifest
+  has `directions.convention` and per direction `index`, `yaw`, `sees`
+  (`+Z`, `+Z+X`, ...), `from`, `position`, `target`; a flat `frames` list of
+  `{clip, direction, yaw, frame, time, rect, alphaBounds}`; `layout`
+  (`columns`, `rows`, `padding`, `order`); `clips` metadata without frames;
+  `seams` per clip and direction for loops; and `renderer`. Layout options:
+  `columns`, `padding` (0–12, default 0 in this mode), `maxSheet` (up to
+  4096). `trim`, `--incremental` and `--reuse` are refused in this mode, and
+  the runtime player, `sprite-preflight` and `sprite-equivalence` still read
+  only `meshmint.sprite.v1`.
+- New `renderer` setting in directions mode: `chromium` (default) or `cpu`,
+  which bakes still poses without a browser through the CPU rasterizer
+  (`flat` is unlit base color; `pbr` becomes Lambert plus ambient).
+- New `masks` setting (1–8 `{id, nodes}`), in both modes, writes a
+  pixel-aligned part-ID sheet: `sheet-masks.png` in directions mode,
+  `<clip>-masks.png` per clip otherwise (`clips.<id>.masks` with `image`,
+  `bytes`, `sha256`). The manifest's `masks` has `encoding`
+  (`meshmint.part-id.v1`), `note` and `parts` (`id`, `color`, `nodes`). Not
+  with `trim`, `--incremental` or `--reuse`; part ids may not reuse a clip's
+  `regionInk` ids, and a clip may use 8 masks in all.
+- New error paths: `$sprites.directions...`, `$sprites.pivot`,
+  `$sprites.elevation`, `$sprites.columns`, `$sprites.renderer`,
+  `$sprites.masks...`; in directions mode frame errors are at
+  `$sprites.clips.<id>.directions.<n>.frames.<i>` with `direction` and `yaw`
+  in `frame`, and `SHEET_SIZE` is raised while planning.
+
+### `recolor-sheet` (new command)
+- `recolor-sheet <sheet.png> <sprite-sheet.json> <new-output.png>
+  --part <id>=#rrggbb [--part ...] [--mode replace|shade] [--clip <id>]`
+  recolors named parts through the manifest's part masks on the CPU. Alpha
+  and every pixel without a named part stay byte-identical. Report: `parts`
+  (`color`, `pixels`, `edgePixels`), `maskMisalignedPixels`, `mask`, `size`,
+  `output`, `bytes`. Errors `MASK_SIZE`, `MASK_ENCODING`, `NO_MASKS`,
+  `RECOLOR`, `OUTPUT_EXISTS`; warnings `MASK_MISALIGNED`,
+  `PART_NOT_VISIBLE`.
+
+### `capture`
+- A shot file may hold up to 24 views (was 5). The output pixel budget per
+  job is unchanged.
+
+### `preview` and `renderPreview`
+- New CLI flags `--width`, `--height` (non-square frames) and a fixed game
+  camera: `--ppm N` with `--yaw DEG,...`, `--pivot X,Y`, `--origin X,Y,Z`;
+  with `--ppm`, `--elevation` sets that camera's pitch unless `--orbit` is
+  also given. Library options `width`, `height` and `fixed`
+  (`{pixelsPerMeter, yaws?, elevation?, pivot?, origin?}`); views are named
+  `dir-0`, `dir-1`, ... with `kind: "fixed"` and `yaw`, `elevation`, `pivot`,
+  `origin`, `from` in the report. A non-square report adds `frame: [w, h]`
+  and `sheet.cellSize`; square reports are unchanged.
+- New library exports `fixedCamera()` and `FIXED_CAMERA_DISTANCE`.
+
+### MCP (additive)
+- Two new tools after `revise` (eleven in all): `sprites` (a `glb`, `recipe`
+  or `recipeJson`; `settings` or `settingsFile`; a new `out` directory;
+  returns the sheet as an image) and `recolor_sheet` (`sheet`, `manifest`,
+  `parts`, optional `mode` and `clip`, a new `.png` `out`). A Chromium bake
+  without `MESHMINT_CHROME` fails at once with the new code
+  `CHROMIUM_REQUIRED`.
+- `preview` takes `fixed`, `width` and `height`.
+
 ## 0.91.0
 
 Batch MCP operations for sets of assets. See examples/SETS.md.

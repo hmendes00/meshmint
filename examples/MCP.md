@@ -1,10 +1,10 @@
 # Use MeshMint from an agent through MCP
 
 `npx -y meshmint mcp` (or `node cli.mjs mcp` from an unzipped SDK) starts a Model Context Protocol server on stdio. An agent
-host such as Claude Code or Cursor launches it and gets nine tools: it can
+host such as Claude Code or Cursor launches it and gets eleven tools: it can
 build, look at and check assets without reading the CLI docs first. The server
-has no dependencies, needs no browser and writes nothing but protocol messages
-to stdout (logs go to stderr).
+has no dependencies and writes nothing but protocol messages to stdout (logs go
+to stderr). Only `sprites` can need a browser: see below.
 
 ## Connect a client
 
@@ -56,6 +56,8 @@ it as topic `skill`.
 | `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
 | `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. With `engine`, also writes `model.glb` holding every level with switch distances (per-level `distance`), ready for that engine. |
 | `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU) or `palette-audit`. |
+| `sprites` | Bake a GLB or recipe into a sprite sheet. With `settings.directions`, every clip in every direction at a fixed game camera on one `sheet.png` with one manifest; without clips, the still pose of a prop; with `masks`, a pixel-aligned part-ID sheet. Returns the sheet as an image. See [sprites in every direction](SPRITE-DIRECTIONS.md). |
+| `recolor_sheet` | Recolor named parts of an existing sheet through those part masks, on the CPU: alpha and every other pixel stay byte-identical. Returns the new sheet as an image. |
 | `revise` | Search recipe knobs for the best change that keeps sockets, floor and bounds and meets clearance, budget and kit requirements; returns the new recipe, each knob's limiting check and, with `preview`, a before/after image. See [constraint-aware revision](REVISE.md). |
 
 Recipes come as a file path (`recipe`) or inline (`recipeJson`). Prefer a
@@ -65,6 +67,16 @@ file the agent edits between calls; the recipe stays the source of truth.
 sheet of about 20 KB for the starter lantern. Use `orbit: 8` to see an asset
 from all sides, and `out` to also save the PNGs. See
 [the preview guide](PREVIEW.md) for what the renderer draws.
+
+`preview` also takes `fixed` (`pixelsPerMeter`, `yaws`, `elevation`,
+`pivot`, `origin`) with `width` and `height` to look through a game's fixed
+camera, as `--ppm` does on the CLI.
+
+`sprites` renders in Chromium unless `settings.renderer` is `"cpu"` (still
+props without masks). Give the server `MESHMINT_CHROME` (the path of a
+Chromium or Chrome Headless Shell executable) in the `env` of its
+`mcpServers` entry; without it a Chromium bake fails at once with
+`CHROMIUM_REQUIRED` instead of waiting on a browser.
 
 For a set, `preview` with `set` draws one iso thumbnail per item at one shared
 scale: 96 px thumbnails for 13 to 36 items, so a 30-item sheet is 590 x 492 px
@@ -85,6 +97,8 @@ the same codes the CLI and the library use (`NUMBER`, `UNKNOWN_KEY`,
   overwrite; choose a new name.
 - `NOT_FOUND`, `JSON`: an input file is missing or is not valid JSON.
 - `ARGUMENT`: a tool argument is missing, unknown or of the wrong type.
+- `CHROMIUM_REQUIRED`: `sprites` needs Chromium and `MESHMINT_CHROME` is not
+  set for the server.
 - `SET_BASE`, `SET_NAME`: a `build_set` item names a missing base, or a name
   that is unsafe or already taken. These fail only that item.
 

@@ -25,6 +25,11 @@ and the recipe it was built from give byte-identical PNGs.
 | `--orbit N` | Adds `orbit-0` … `orbit-(N-1)`, N turns evenly spaced around Y (1–36), starting at the front and turning toward the right. Without `--views`, only the turns are drawn. |
 | `--elevation DEG` | Camera elevation of the orbit turns, default 30. |
 | `--size PX` | Square view size, 16–2048, default 512. |
+| `--width PX`, `--height PX` | A non-square frame (each 16–2048); either defaults to `--size`. |
+| `--ppm N` | Adds fixed game cameras at N pixels per meter: see below. |
+| `--yaw DEG,...` | With `--ppm`: one view per yaw (`dir-0`, `dir-1`, ...), default `0`. |
+| `--pivot X,Y` | With `--ppm`: the frame pixel where `--origin` is drawn, x right and y down from the top-left corner; default the frame's horizontal center, three quarters down. |
+| `--origin X,Y,Z` | With `--ppm`: the world point at the pivot, default `0,0,0`. |
 | `--toon` | Three light bands instead of smooth shading. |
 | `--outline` | Dark lines at depth jumps, creases sharper than 40° and the inner edge of the silhouette. |
 | `--background transparent\|#rrggbb` | View background, default transparent. The sheet always uses a neutral gray. |
@@ -33,6 +38,29 @@ and the recipe it was built from give byte-identical PNGs.
 `iso` is the 2:1 pixel-art angle: 45° around Y and 30° down. Orbit turns at the
 default elevation use the same 30°, so `--orbit 8` gives the eight directions of
 a classic isometric sprite set.
+
+## A fixed game camera
+
+Automatic views frame the asset for you. A game's camera does not: it has a
+fixed scale, a fixed pitch, and draws an asset's ground point at a fixed
+pixel of its sprite frame. `--ppm` aims exactly that camera:
+
+```sh
+node cli.mjs preview cart.json look-2 --ppm 40 --elevation 30 --pivot 64,104 \
+  --width 128 --height 128 --yaw 0,45,90,135,180,225,270,315
+```
+
+Each view is orthographic at 40 pixels per meter, 30° down, with world
+`0,0,0` drawn at pixel (64, 104) of a 128 x 128 frame. Yaw 0 looks at the
+asset's +Z front; yaw 90 is seen from +X; yaw grows from +Z toward +X
+(counterclockwise seen from above). With `--ppm`, `--elevation` sets this
+camera's pitch (with `--orbit` as well, it stays the orbit's). Each view in
+the report adds `yaw`, `elevation`, `pivot`, `origin` and `from` (the unit
+vector toward the camera). `PREVIEW_TOUCHES_FRAME` says when the frame cuts
+the asset off. The same camera bakes sheets with
+[`sprites` directions](SPRITE-DIRECTIONS.md); the library takes it as
+`renderPreview(glb, {fixed: {pixelsPerMeter, yaws, elevation, pivot, origin}, width, height})`
+and `fixedCamera()`.
 
 All automatic views share one orthographic scale and one target (the center of
 the asset's bounds), so `pixelsPerMeter` is the same in every view and the

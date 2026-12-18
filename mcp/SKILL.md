@@ -1,6 +1,6 @@
 ---
 name: meshmint
-description: Create or update 3D game assets (props, modular kit pieces, LODs, recolors) as MeshMint JSON recipes compiled to GLB, using the meshmint MCP tools. Use when asked to make, change, check or export a game asset with MeshMint.
+description: Create or update 3D game assets (props, modular kit pieces, LODs, recolors, pre-rendered sprite sheets) as MeshMint JSON recipes compiled to GLB, using the meshmint MCP tools. Use when asked to make, change, check or export a game asset with MeshMint.
 ---
 
 # Make and revise game assets with MeshMint
@@ -117,6 +117,32 @@ which files to copy (`engine.import`, `files`) and which one-time helper, if
 any, the result lists in `engine.helpers`. `unchecked` names what only the
 engine can confirm: say so rather than claiming it works in the engine. See
 `docs` topic `engines`.
+
+## Sprites for a 2D-look game
+
+When the game draws the asset as a pre-rendered sprite (isometric or
+top-down, 4/8/16 directions):
+
+1. Get the game's camera: pixels per meter, elevation (degrees down), frame
+   width and height, and the frame pixel where the asset's ground point
+   (origin) is drawn (`pivot`). Check it with `preview` and `fixed`
+   (`{"pixelsPerMeter":40,"elevation":30,"pivot":[64,104],"yaws":[0,90]}`,
+   `width`, `height`): nothing may touch the frame edge.
+2. `sprites` with `settings.directions` (8, or `{"yaws":[...]}` in the game's
+   order) and the same camera fields. Yaw 0 looks at the +Z front and yaw
+   grows from +Z toward +X (counterclockwise seen from above); map the game's
+   direction numbering onto that, and say so if it differs. Omit `clips` for
+   a prop. Without `MESHMINT_CHROME`, set `renderer: "cpu"` for props.
+3. Look at the returned sheet, and read `frames` (`clip`, `direction`, `yaw`,
+   `rect`) when writing the game's metadata. Do not stitch per-direction runs
+   together yourself.
+
+To recolor part of an existing sheet (a variant), never re-bake with a
+changed palette entry when other parts share it. Re-bake at the sheet's own
+camera and layout (`columns`, `padding`) with `masks` grouping the parts to
+recolor, then `recolor_sheet` with the shipped sheet, the new
+`sprite-sheet.json` and `parts`. Alpha and all other pixels stay
+byte-identical. See `docs` topic `sprite-directions`.
 
 ## Reading results
 

@@ -29,7 +29,8 @@ const v3=(v,path)=>Array.isArray(v)&&v.length===3?v.map((x,i)=>num(x,-100000,100
 const color=(v,path)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:fail(path,'Use a hex color like #293942.');
 const id=v=>typeof v==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(v);
 const finiteKeys=['views','width','height','stage','lighting','background','floorColor','environment','keyAt','keyColor','keyIntensity','shadows','exposure','pixelThreshold','maxChangedPercent','assetLights','masks'];
-export function validateShot(s,maxViews=5){
+export const MAX_CAPTURE_VIEWS=24;
+export function validateShot(s,maxViews=MAX_CAPTURE_VIEWS){
  checkKeys(s,finiteKeys,'$shot');
  const stage=s.stage??'grounded',lighting=s.lighting??'pbr';
  if(!['pbr','flat','normal'].includes(lighting))fail('$shot.lighting','Choose pbr, flat (unlit base color), or normal (camera-space RGB vector).');
@@ -143,7 +144,7 @@ function chrome(bin,flags,env){
  });
 }
 function decode(x){return x.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');}
-export async function capture(files,config,out,{maxViews=5}={}){
+export async function capture(files,config,out,{maxViews=MAX_CAPTURE_VIEWS}={}){
  const shot=validateShot(JSON.parse(await readFile(config,'utf8')),maxViews), assets=await Promise.all(files.map(async (f,i)=>checkedGlb(await readFile(f),i)));
  if(shot.masks){
   const names=new Set(['capture-report.json']), reserve=value=>{

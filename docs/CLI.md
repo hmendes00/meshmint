@@ -36,7 +36,7 @@ Usage: meshmint --version
        meshmint paint <scene.json> <new-output-directory>
        meshmint ink <input.png> <ink.json> <new-output-directory>
        meshmint capture-parts <asset.glb>
-       meshmint preview <recipe.json|asset.glb> <new-output-directory> [--views front,iso,...] [--orbit N] [--elevation DEG] [--size PX] [--toon] [--outline] [--background transparent|#rrggbb]
+       meshmint preview <recipe.json|asset.glb> <new-output-directory> [--views front,iso,...] [--orbit N] [--elevation DEG] [--size PX] [--width PX] [--height PX] [--toon] [--outline] [--background transparent|#rrggbb] [--ppm N [--yaw DEG,...] [--pivot X,Y] [--origin X,Y,Z]]
        meshmint capture <asset.glb> <shots.json> <new-output-directory> [--strict]
        meshmint bridge <recipe.json> <bridges.json> <new-output-directory>
        meshmint npc-profile <profile.json>
@@ -52,6 +52,7 @@ Usage: meshmint --version
        meshmint stage-read <scene.json> <new-output-directory> [--strict]
        meshmint sprite-batch <batch.json> <new-output-directory> [--reuse <previous-batch-directory>]
        meshmint sprites <asset.glb> <sprites.json> <new-output-directory> [--incremental] [--reuse <previous-directory>]
+       meshmint recolor-sheet <sheet.png> <sprite-sheet.json> <new-output.png> --part <id>=#rrggbb [--part ...] [--mode replace|shade] [--clip <id>]
        meshmint compare <base.glb> <revision.glb> <shots.json> <new-output-directory> [--strict]
        meshmint unwrap <recipe.json> <unwrap.json> <new-output-directory>
        meshmint bake <recipe.json> <bake.json> <new-output-directory> [--strict]
@@ -94,11 +95,24 @@ See [constraint-aware revision](../examples/REVISE.md).
 ## MCP server
 
 `node cli.mjs mcp [--root DIR]` serves the main commands as MCP tools on
-stdio for agent hosts: `docs`, `inspect`, `build`, `preview` (returns the
-contact sheet as an image), `patch`, `lod`, `check` and `revise` (returns a
-before/after image). Paths resolve against
+stdio for agent hosts: `docs`, `inspect`, `build`, `build_set`, `preview` (returns the
+contact sheet as an image), `patch`, `lod`, `check`, `revise` (returns a
+before/after image), `sprites` and `recolor_sheet` (both return the sheet as an
+image). Paths resolve against
 `--root` (default: the current directory) and outputs never overwrite. See
 [MCP setup](../examples/MCP.md).
+
+## Sprites in every direction
+
+`node cli.mjs sprites asset.glb sprites.json out-1` with `"directions": 8` in
+`sprites.json` bakes every clip (or, without clips, the still pose) in eight
+directions at one fixed camera (`pixelsPerMeter`, `elevation`, `pivot`,
+`width`, `height`) onto one `sheet.png` with one `sprite-sheet.json`
+(`meshmint.sprite-directions.v1`). Yaw 0 looks at the +Z front; yaw grows
+from +Z toward +X. `masks` adds `sheet-masks.png`, which
+`node cli.mjs recolor-sheet sheet.png out-1/sprite-sheet.json new.png --part brew=#6fd23c`
+uses to recolor named parts with no browser, keeping alpha and every other
+pixel. See [sprites in every direction](../examples/SPRITE-DIRECTIONS.md).
 
 ## Engine export
 
