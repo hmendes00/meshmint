@@ -1,0 +1,32 @@
+{
+ "name": "Witch Market Cauldron",
+ "ground": true,
+ "palette": {"iron": "#3d3a44", "rim": "#6b6470", "brew": "#9b3fd1", "wood": "#7a5232", "flame": "#ff9a2e", "cloth": "#e8d9b0"},
+ "parts": [
+  {"id": "pot", "shape": "lathe", "material": "iron", "sides": 16,
+   "profile": [[0, 0.18], [0.22, 0.2], [0.36, 0.32], [0.42, 0.5], [0.4, 0.68], [0.34, 0.8], [0, 0.8]]},
+  {"id": "rim", "shape": "cylinder", "radius": 0.38, "height": 0.05, "sides": 16, "material": "rim", "at": [0, 0.82, 0]},
+  {"id": "brew", "shape": "cylinder", "radius": 0.33, "height": 0.04, "sides": 16, "material": "brew", "at": [0, 0.85, 0]},
+  {"id": "bubbles", "parts": [
+   {"id": "bubble-a", "shape": "sphere", "radius": 0.07, "sides": 8, "rings": 5, "material": "brew", "at": [0.1, 0.9, 0.08]},
+   {"id": "bubble-b", "shape": "sphere", "radius": 0.05, "sides": 8, "rings": 5, "material": "brew", "at": [-0.12, 0.89, -0.05]},
+   {"id": "bubble-c", "shape": "sphere", "radius": 0.06, "sides": 8, "rings": 5, "material": "brew", "at": [-0.02, 0.92, 0.15]}
+  ]},
+  {"id": "legs", "parts": [
+   {"id": "leg-0", "shape": "box", "size": [0.06, 0.3, 0.06], "material": "iron", "at": [0.24, 0.15, 0.14]},
+   {"id": "leg-1", "shape": "box", "size": [0.06, 0.3, 0.06], "material": "iron", "at": [-0.24, 0.15, 0.14]},
+   {"id": "leg-2", "shape": "box", "size": [0.06, 0.3, 0.06], "material": "iron", "at": [0, 0.15, -0.28]}
+  ]},
+  {"id": "firewood", "parts": [
+   {"id": "log-a", "shape": "cylinder", "radius": 0.045, "height": 0.6, "sides": 6, "material": "wood", "rotate": [0, 30, 90], "at": [0, 0.05, 0]},
+   {"id": "log-b", "shape": "cylinder", "radius": 0.045, "height": 0.6, "sides": 6, "material": "wood", "rotate": [0, -40, 90], "at": [0, 0.08, 0]}
+  ]},
+  {"id": "flames", "parts": [
+   {"id": "flame-a", "shape": "cylinder", "radius": 0.08, "topRadius": 0, "height": 0.2, "sides": 6, "material": "flame", "at": [0.05, 0.16, 0.02]},
+   {"id": "flame-b", "shape": "cylinder", "radius": 0.06, "topRadius": 0, "height": 0.16, "sides": 6, "material": "flame", "at": [-0.07, 0.14, -0.03]}
+  ]},
+  {"id": "banner-pole", "shape": "cylinder", "radius": 0.025, "height": 1.5, "sides": 8, "material": "wood", "at": [0.62, 0.75, -0.1]},
+  {"id": "banner", "shape": "box", "size": [0.04, 0.5, 0.36], "material": "cloth", "at": [0.62, 1.22, 0.1]},
+  {"id": "banner-emblem", "shape": "cylinder", "radius": 0.1, "height": 0.02, "sides": 10, "material": "brew", "rotate": [0, 0, 90], "at": [0.645, 1.22, 0.1]}
+ ]
+}

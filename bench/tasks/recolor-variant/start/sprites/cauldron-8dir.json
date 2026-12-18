@@ -1,0 +1,93 @@
+{
+  "image": "cauldron-8dir.png",
+  "source": "../cauldron.json",
+  "frameSize": [
+    128,
+    128
+  ],
+  "pixelsPerMeter": 60,
+  "pivot": [
+    64,
+    108
+  ],
+  "camera": {
+    "projection": "orthographic",
+    "elevation": 30,
+    "lighting": "unlit base color",
+    "note": "direction k is seen from k*45 degrees around the asset, from its front (+Z) toward +X; pivot is the ground point at the origin"
+  },
+  "frames": [
+    {
+      "direction": 0,
+      "rect": [
+        0,
+        0,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 1,
+      "rect": [
+        128,
+        0,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 2,
+      "rect": [
+        256,
+        0,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 3,
+      "rect": [
+        384,
+        0,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 4,
+      "rect": [
+        0,
+        128,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 5,
+      "rect": [
+        128,
+        128,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 6,
+      "rect": [
+        256,
+        128,
+        128,
+        128
+      ]
+    },
+    {
+      "direction": 7,
+      "rect": [
+        384,
+        128,
+        128,
+        128
+      ]
+    }
+  ]
+}

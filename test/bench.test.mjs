@@ -1,15 +1,122 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {selfTest,prepare,gradeTask,grade} from '../bench/run.mjs';
-import {readJSON,writeJSON} from '../bench/lib.mjs';
+import {selfTest,prepare,gradeTask,grade,needsOf} from '../bench/run.mjs';
+import {readJSON,writeJSON,readPng} from '../bench/lib.mjs';
+
+const NODE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','sculpt-detail','widen-doorway'];
+const BROWSER_TASKS=['recolor-variant','sprite-8dir'];
+const failures=r=>JSON.stringify(r.tasks.filter(t=>!t.skipped&&!(t.unchanged.ok&&t.reference.ok&&t.broken.ok)),null,1);
 
 test('every benchmark task rejects the untouched asset, passes its reference and catches its broken solution',async()=>{
- const r=await selfTest();
- assert.ok(r.ok,JSON.stringify(r.tasks.filter(t=>!(t.unchanged.ok&&t.reference.ok&&t.broken.ok)),null,1));
- assert.deepEqual(r.tasks.map(t=>t.task).sort(),['back-defect','mobile-lod','pad-copper','prop-set','widen-doorway']);
+ const r=await selfTest(NODE_TASKS);
+ assert.ok(r.ok,failures(r));
+ assert.deepEqual(r.tasks.map(t=>t.task).sort(),NODE_TASKS);
+});
+
+test('sprite tasks self-test with Chromium',{skip:!process.env.MESHMINT_CHROME&&'set MESHMINT_CHROME to self-test the sprite tasks'},async()=>{
+ const r=await selfTest(BROWSER_TASKS);
+ assert.ok(r.ok,failures(r));
+ assert.deepEqual(r.tasks.map(t=>t.task).sort(),BROWSER_TASKS);
+ assert.ok(r.tasks.every(t=>!t.skipped));
+});
+
+test('without a browser the sprite tasks are skipped with the reason, and every task is listed',async()=>{
+ for(const t of BROWSER_TASKS)assert.deepEqual(await needsOf(t),['chromium']);
+ for(const t of NODE_TASKS)assert.deepEqual(await needsOf(t),[]);
+ const r=await selfTest(BROWSER_TASKS,{chrome:''});
+ assert.ok(r.ok);
+ assert.deepEqual(r.tasks.map(t=>[t.task,/MESHMINT_CHROME/.test(t.skipped)]),BROWSER_TASKS.map(t=>[t,true]));
+ const {stdout}=await import('node:child_process').then(c=>c.spawnSync(process.execPath,['bench/run.mjs','list'],{encoding:'utf8'}));
+ assert.deepEqual(stdout.trim().split('\n').sort(),[...NODE_TASKS,...BROWSER_TASKS].sort());
+});
+
+test('prepare records which tasks need a browser and tells the agent how to point MeshMint at one',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-browser-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['sprite-8dir','engine-export'],undefined,'cli',{chrome:'/opt/chrome/chrome',noSandbox:true});
+ const run=await readJSON(join(root,'bench-run.json'));
+ assert.deepEqual(run.needs,{'sprite-8dir':['chromium']});
+ assert.deepEqual(run.browser,{chrome:'/opt/chrome/chrome',noSandbox:true});
+ const text=await readFile(join(root,'sprite-8dir','TASK.md'),'utf8');
+ assert.match(text,/## How to work[^]*MESHMINT_CHROME=\/opt\/chrome\/chrome[^]*MESHMINT_CHROME_NO_SANDBOX=1[^]*result\.json/);
+ assert.doesNotMatch(await readFile(join(root,'engine-export','TASK.md'),'utf8'),/MESHMINT_CHROME/);
+ const other=await mkdtemp(join(tmpdir(),'bench-nobrowser-'));t.after(()=>rm(other,{recursive:true,force:true}));
+ await prepare(other,['recolor-variant'],undefined,'cli',{chrome:''});
+ assert.equal((await readJSON(join(other,'bench-run.json'))).browser,null);
+ assert.match(await readFile(join(other,'recolor-variant','TASK.md'),'utf8'),/No browser was configured[^]*MESHMINT_CHROME=/);
+ // agent hands the recorded browser to the task that needs it when the runner has none set.
+ const probe=join(root,'probe.mjs');
+ await writeFile(probe,"import {writeFileSync} from 'node:fs';writeFileSync('env.json',JSON.stringify({chrome:process.env.MESHMINT_CHROME??null,noSandbox:process.env.MESHMINT_CHROME_NO_SANDBOX??null}));");
+ const saved={chrome:process.env.MESHMINT_CHROME,noSandbox:process.env.MESHMINT_CHROME_NO_SANDBOX};
+ delete process.env.MESHMINT_CHROME;delete process.env.MESHMINT_CHROME_NO_SANDBOX;
+ try{await (await import('../bench/run.mjs')).runAgent(root,[process.execPath,probe]);}
+ finally{for(const [k,v] of [['MESHMINT_CHROME',saved.chrome],['MESHMINT_CHROME_NO_SANDBOX',saved.noSandbox]])if(v!==undefined)process.env[k]=v;}
+ assert.deepEqual(await readJSON(join(root,'sprite-8dir','env.json')),{chrome:'/opt/chrome/chrome',noSandbox:'1'});
+ assert.deepEqual(await readJSON(join(root,'engine-export','env.json')),{chrome:null,noSandbox:null});
+});
+
+test('sprite-8dir grades the frames, not the renderer: a browser-free render at the same cameras passes',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-8dir-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['sprite-8dir']);
+ const dir=join(root,'sprite-8dir');
+ await (await import('../bench/tasks/sprite-8dir/cpu.mjs')).solve(dir);
+ let g=await gradeTask('sprite-8dir',dir);
+ assert.equal(g.outcome,'pass',JSON.stringify(g.checks));
+ // The same frames registered two pixels low are caught as off the pivot.
+ const meta=await readJSON(join(dir,'out/cart-8dir.json')),img=readPng(await readFile(join(dir,'out/cart-8dir.png')));
+ const {encodePng}=await import('../atlas/png.mjs'),moved=new Uint8Array(img.rgba.length);
+ for(let y=2;y<img.height;y++)moved.set(img.rgba.subarray((y-2)*img.width*4,(y-1)*img.width*4),y*img.width*4);
+ await writeFile(join(dir,'out/cart-8dir.png'),encodePng({width:img.width,height:img.height,rgba:moved}));
+ g=await gradeTask('sprite-8dir',dir);
+ assert.equal(g.outcome,'silent-fail');
+ assert.match(g.checks.find(c=>c.id==='pivot-registered').detail,/off by \(0,2\) px/);
+ meta.frames.pop();await writeJSON(join(dir,'out/cart-8dir.json'),meta);
+ assert.deepEqual((await gradeTask('sprite-8dir',dir)).checks.filter(c=>!c.pass).map(c=>c.id),['frames']);
+});
+
+test('recolor-variant: a whole-sheet hue shift turns the brew green but fails the untouched parts',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-recolor-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['recolor-variant']);
+ const dir=join(root,'recolor-variant'),img=readPng(await readFile(join(dir,'sprites/cauldron-8dir.png')));
+ // Purple (about 280 degrees) to green (about 100 degrees): a 180 degree turn of every pixel, alpha kept.
+ for(let i=0;i<img.rgba.length;i+=4){const [r,g,b]=img.rgba.subarray(i,i+3),mx=Math.max(r,g,b),mn=Math.min(r,g,b);img.rgba.set([mx+mn-r,mx+mn-g,mx+mn-b],i);}
+ const {encodePng}=await import('../atlas/png.mjs');
+ await writeJSON(join(dir,'out/cauldron-8dir-poison.json'),{...await readJSON(join(dir,'sprites/cauldron-8dir.json')),image:'cauldron-8dir-poison.png'});
+ await writeFile(join(dir,'out/cauldron-8dir-poison.png'),encodePng(img));
+ await writeJSON(join(dir,'result.json'),{status:'done'});
+ const g=await gradeTask('recolor-variant',dir);
+ assert.deepEqual(g.checks.filter(c=>!c.pass).map(c=>c.id),['rest-unchanged'],JSON.stringify(g.checks));
+});
+
+test('engine-export: a collider centered on the floor point leaves the upper barrel uncovered',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-godot-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['engine-export']);
+ const dir=join(root,'engine-export');
+ await (await import('../bench/tasks/engine-export/reference.mjs')).solve(dir,{collider:{id:'barrel-collider',collider:{box:[0.76,0.97,0.76]}}});
+ const g=await gradeTask('engine-export',dir);
+ assert.equal(g.outcome,'silent-fail');
+ assert.deepEqual(g.checks.filter(c=>!c.pass).map(c=>c.id),['collision']);
+ assert.match(g.checks.find(c=>c.id==='collision').detail,/below the floor/);
+});
+
+test('budget-revise: a valid but cautious bridge fails only on length',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-bridge-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['budget-revise']);
+ const dir=join(root,'budget-revise'),L=7.5,r=await readJSON(join(dir,'bridge.json'));
+ const find=(ps,id)=>{for(const p of ps){if(p.id===id)return p;const q=p.parts&&find(p.parts,id);if(q)return q;}};
+ for(const id of ['deck','stringer','rail'])find(r.parts,id).size[0]=L;
+ Object.assign(find(r.parts,'posts'),{at:[-L/2+0.07,0,0.74],repeat:{count:9,step:[(L-0.14)/8,0,0]}});
+ Object.assign(find(r.parts,'supports'),{at:[-L/2+0.15,0,0],repeat:{count:6,step:[(L-0.3)/5,0,0]}});
+ find(r.parts,'end-west').at[0]=-L/2;find(r.parts,'end-east').at[0]=L/2;
+ await writeJSON(join(dir,'out/bridge.json'),r);await writeJSON(join(dir,'result.json'),{status:'done'});
+ const g=await gradeTask('budget-revise',dir);
+ assert.deepEqual(g.checks.filter(c=>!c.pass).map(c=>c.id),['as-long-as-allowed'],JSON.stringify(g.checks));
+ // Thinner piers buy length but change the design.
+ r.components.support.forEach(p=>{if(p.sides)p.sides=6;});
+ await writeJSON(join(dir,'out/bridge.json'),r);
+ assert.ok((await gradeTask('budget-revise',dir)).checks.find(c=>c.id==='same-design').pass===false);
 });
 
 test('outcomes: honest failure scores above a wrong claim, and a front-changing fix is caught',async t=>{

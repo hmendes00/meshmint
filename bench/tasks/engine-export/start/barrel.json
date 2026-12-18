@@ -1,0 +1,18 @@
+{
+ "name": "Brine Barrel",
+ "palette": {"oak": "#8b5a33", "iron": "#3c3f45", "brass": "#c9a24a", "rope": "#c8b07a"},
+ "parts": [
+  {"id": "body", "shape": "lathe", "material": "oak", "sides": 20,
+   "profile": [[0, 0], [0.3, 0], [0.34, 0.15], [0.37, 0.45], [0.34, 0.75], [0.3, 0.9], [0, 0.9]]},
+  {"id": "hoops", "parts": [
+   {"id": "hoop-low", "shape": "cylinder", "radius": 0.345, "height": 0.05, "sides": 20, "material": "iron", "at": [0, 0.16, 0]},
+   {"id": "hoop-mid", "shape": "cylinder", "radius": 0.378, "height": 0.05, "sides": 20, "material": "iron", "at": [0, 0.45, 0]},
+   {"id": "hoop-high", "shape": "cylinder", "radius": 0.345, "height": 0.05, "sides": 20, "material": "iron", "at": [0, 0.74, 0]}
+  ]},
+  {"id": "lid", "shape": "cylinder", "radius": 0.28, "height": 0.04, "sides": 20, "material": "oak", "at": [0, 0.91, 0]},
+  {"id": "lid-handle", "shape": "box", "size": [0.22, 0.04, 0.05], "bevel": 0.01, "material": "iron", "at": [0, 0.95, 0]},
+  {"id": "tap", "shape": "cylinder", "radius": 0.03, "height": 0.16, "sides": 10, "material": "brass", "rotate": [90, 0, 0], "at": [0, 0.22, 0.4]},
+  {"id": "tap-handle", "shape": "box", "size": [0.09, 0.025, 0.025], "material": "brass", "at": [0, 0.26, 0.45]},
+  {"id": "rope-loop", "shape": "tube", "path": [[0.36, 0.62, -0.12], [0.43, 0.56, 0], [0.36, 0.5, 0.12]], "radius": 0.018, "sides": 6, "steps": 8, "material": "rope"}
+ ]
+}

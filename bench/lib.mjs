@@ -2,6 +2,7 @@
 // own readers, so a defect in the library cannot grade its own output as correct.
 import {readFile,writeFile,mkdir,readdir,stat} from 'node:fs/promises';
 import {join} from 'node:path';
+import zlib from 'node:zlib';
 
 export const SDK=new URL('..',import.meta.url).pathname.replace(/\/$/,'');
 export const sdk=()=>import(SDK+'/dist/index.js');
@@ -123,3 +124,111 @@ export function sameGeometry(a,b,tol=1e-4){
  if(!a||!b||a.length!==b.length)return false;
  return a.every((t,i)=>t.every((x,k)=>Math.abs(x-b[i][k])<=tol));
 }
+
+/** Every node of the active scene with its world matrix, name, extras and top-level root index. */
+export function glbNodes(bytes){
+ const {json}=parse(bytes),out=[];
+ const visit=(i,parent,root,path)=>{
+  const node=json.nodes[i],m=mul(parent,local(node)),p=path?path+'/'+(node.name??i):(node.name??String(i));
+  out.push({index:i,name:node.name,path:p,root,matrix:m,position:[m[12],m[13],m[14]],rotation:node.rotation??[0,0,0,1],mesh:node.mesh,extras:node.extras,children:node.children??[]});
+  for(const c of node.children??[])visit(c,m,root,p);
+ };
+ for(const r of json.scenes[json.scene??0].nodes)visit(r,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r,'');
+ return out;
+}
+/** Triangles grouped by the top-level scene node they hang under (for multi-level files). */
+export function glbTrianglesByRoot(bytes){
+ const {json,read}=parse(bytes),groups=new Map();
+ const visit=(i,parent,root)=>{
+  const node=json.nodes[i],m=mul(parent,local(node));
+  if(node.mesh!==undefined)for(const p of json.meshes[node.mesh].primitives){
+   if((p.mode??4)!==4)throw Error('Only triangle lists are graded.');
+   const pos=read(p.attributes.POSITION,3),ix=p.indices===undefined?pos.map((_,k)=>k).slice(0,pos.length/3):read(p.indices,1);
+   const w=k=>{const x=pos[k*3],y=pos[k*3+1],z=pos[k*3+2];return [m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14]];};
+   const list=groups.get(root)??[];
+   for(let t=0;t<ix.length;t+=3)list.push({node:node.name??String(i),material:p.material,v:[w(ix[t]),w(ix[t+1]),w(ix[t+2])]});
+   groups.set(root,list);
+  }
+  for(const c of node.children??[])visit(c,m,root);
+ };
+ for(const r of json.scenes[json.scene??0].nodes)visit(r,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r);
+ return {json,groups};
+}
+
+/**
+ * A fixed orthographic sprite camera: `yaw` degrees around Y from the front (+Z) toward +X,
+ * looking down `elevation` degrees, `ppm` pixels per meter, with world `origin` drawn at pixel `pivot`.
+ * Returns a coverage mask (pixel centers inside a triangle) and, per pixel, the nearest triangle's node and its
+ * depth toward the camera (-Infinity where empty).
+ */
+export function spriteView(tris,{width,height,yaw,elevation,ppm,pivot,origin=[0,0,0]}){
+ const t=yaw*Math.PI/180,e=elevation*Math.PI/180;
+ const back=[Math.sin(t)*Math.cos(e),Math.sin(e),Math.cos(t)*Math.cos(e)],right=[Math.cos(t),0,-Math.sin(t)];
+ const up=[back[1]*right[2]-back[2]*right[1],back[2]*right[0]-back[0]*right[2],back[0]*right[1]-back[1]*right[0]];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const mask=new Uint8Array(width*height),depth=new Float64Array(width*height).fill(-Infinity),node=new Array(width*height);
+ for(const tri of tris){
+  const p=tri.v.map(q=>{const d=[q[0]-origin[0],q[1]-origin[1],q[2]-origin[2]];return [pivot[0]+dot(d,right)*ppm,pivot[1]-dot(d,up)*ppm,dot(d,back)];});
+  const area=(p[1][0]-p[0][0])*(p[2][1]-p[0][1])-(p[2][0]-p[0][0])*(p[1][1]-p[0][1]);if(Math.abs(area)<1e-12)continue;
+  const x0=Math.max(0,Math.floor(Math.min(p[0][0],p[1][0],p[2][0]))),x1=Math.min(width-1,Math.ceil(Math.max(p[0][0],p[1][0],p[2][0])));
+  const y0=Math.max(0,Math.floor(Math.min(p[0][1],p[1][1],p[2][1]))),y1=Math.min(height-1,Math.ceil(Math.max(p[0][1],p[1][1],p[2][1])));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const cx=x+.5,cy=y+.5,e0=((p[2][0]-p[1][0])*(cy-p[1][1])-(cx-p[1][0])*(p[2][1]-p[1][1]))/area,
+    e1=((p[0][0]-p[2][0])*(cy-p[2][1])-(cx-p[2][0])*(p[0][1]-p[2][1]))/area,e2=1-e0-e1;
+   if(e0<0||e1<0||e2<0)continue;
+   const k=y*width+x,z=e0*p[0][2]+e1*p[1][2]+e2*p[2][2];mask[k]=1;
+   if(z>depth[k]){depth[k]=z;node[k]=tri.node;}
+  }
+ }
+ return {mask,node,depth,width,height,extent(){let a=[width,height,-1,-1];for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(mask[y*width+x]){a[0]=Math.min(a[0],x);a[1]=Math.min(a[1],y);a[2]=Math.max(a[2],x);a[3]=Math.max(a[3],y);}return a;}};
+}
+
+/** Minimal PNG reader (8-bit gray, gray+alpha, RGB, RGBA or palette; not interlaced) to straight RGBA8. */
+export function readPng(bytes){
+ const b=Buffer.from(bytes);
+ if(b.length<8||b.readUInt32BE(0)!==0x89504e47||b.readUInt32BE(4)!==0x0d0a1a0a)throw Error('Not a PNG file.');
+ let o=8,w,h,depth,type,interlace,palette,trns;const idat=[];
+ while(o+8<=b.length){
+  const len=b.readUInt32BE(o),kind=b.toString('latin1',o+4,o+8),d=b.subarray(o+8,o+8+len);o+=12+len;
+  if(kind==='IHDR'){w=d.readUInt32BE(0);h=d.readUInt32BE(4);depth=d[8];type=d[9];interlace=d[12];}
+  else if(kind==='PLTE')palette=d;else if(kind==='tRNS')trns=d;else if(kind==='IDAT')idat.push(d);else if(kind==='IEND')break;
+ }
+ if(depth!==8||interlace!==0||![0,2,3,4,6].includes(type))throw Error('Only 8-bit, non-interlaced PNGs are graded (got depth '+depth+', type '+type+', interlace '+interlace+').');
+ const ch={0:1,2:3,3:1,4:2,6:4}[type],stride=w*ch,raw=zlib.inflateSync(Buffer.concat(idat)),px=new Uint8Array(h*stride);
+ for(let y=0;y<h;y++){
+  const f=raw[y*(stride+1)],src=raw.subarray(y*(stride+1)+1,(y+1)*(stride+1)),row=y*stride;
+  for(let x=0;x<stride;x++){
+   const a=x>=ch?px[row+x-ch]:0,up=y?px[row-stride+x]:0,c=x>=ch&&y?px[row-stride+x-ch]:0;
+   let v=src[x];
+   if(f===1)v+=a;else if(f===2)v+=up;else if(f===3)v+=(a+up)>>1;
+   else if(f===4){const p=a+up-c,pa=Math.abs(p-a),pb=Math.abs(p-up),pc=Math.abs(p-c);v+=pa<=pb&&pa<=pc?a:pb<=pc?up:c;}
+   else if(f!==0)throw Error('Bad PNG filter '+f+'.');
+   px[row+x]=v&255;
+  }
+ }
+ const rgba=new Uint8Array(w*h*4);
+ for(let i=0;i<w*h;i++){
+  const s=px.subarray(i*ch,i*ch+ch),q=i*4;
+  if(type===6)rgba.set(s,q);
+  else if(type===2){rgba.set(s,q);rgba[q+3]=255;}
+  else if(type===0){rgba[q]=rgba[q+1]=rgba[q+2]=s[0];rgba[q+3]=255;}
+  else if(type===4){rgba[q]=rgba[q+1]=rgba[q+2]=s[0];rgba[q+3]=s[1];}
+  else{const k=s[0];rgba.set(palette.subarray(k*3,k*3+3),q);rgba[q+3]=trns&&k<trns.length?trns[k]:255;}
+ }
+ return {width:w,height:h,rgba};
+}
+/** Hue in degrees (0–360) and saturation (0–1) of an sRGB triple. */
+export function hueOf(r,g,b){
+ const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(!d)return {hue:NaN,sat:0};
+ const h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;
+ return {hue:(h*60+360)%360,sat:mx?d/mx:0};
+}
+/** The capture camera (`position`, `target`, `orthoHeight`) for the same fixed view as `spriteView`. Used by reference solutions. */
+export function spriteCamera(id,{width,height,yaw,elevation,ppm,pivot,origin=[0,0,0],distance=10}){
+ const t=yaw*Math.PI/180,e=elevation*Math.PI/180,back=[Math.sin(t)*Math.cos(e),Math.sin(e),Math.cos(t)*Math.cos(e)],right=[Math.cos(t),0,-Math.sin(t)];
+ const up=[back[1]*right[2]-back[2]*right[1],back[2]*right[0]-back[0]*right[2],back[0]*right[1]-back[1]*right[0]];
+ const dx=(width/2-pivot[0])/ppm,dy=(pivot[1]-height/2)/ppm,target=origin.map((o,i)=>+(o+right[i]*dx+up[i]*dy).toFixed(9));
+ return {id,target,position:target.map((v,i)=>+(v+back[i]*distance).toFixed(9)),orthoHeight:height/ppm,near:0.1,far:distance*3};
+}
+/** Build a hero-sculpt plan (as given, or with overrides) to GLB bytes. Graders use it only for the start state. */
+export async function buildSculpt(plan,overrides={}){const {buildHeroSculptAsync}=await sdk();return (await buildHeroSculptAsync({...plan,...overrides})).glb;}

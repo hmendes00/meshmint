@@ -1,0 +1,29 @@
+{
+ "name": "Mill Creek Footbridge",
+ "palette": {"timber": "#7a5a3a", "plank": "#a07a4e", "stone": "#8d8a80", "iron": "#3b3d42"},
+ "budget": {"triangles": 2500, "materials": 4},
+ "components": {
+  "post": [
+   {"id": "post", "shape": "box", "size": [0.1, 0.8, 0.1], "bevel": 0.012, "material": "timber", "at": [0, 1.6, 0]},
+   {"id": "post-cap", "shape": "cylinder", "radius": 0.065, "height": 0.05, "sides": 8, "material": "iron", "at": [0, 2.025, 0]}
+  ],
+  "support": [
+   {"id": "pier-north", "shape": "cylinder", "radius": 0.14, "height": 1.08, "sides": 12, "material": "stone", "at": [0, 0.54, -0.55]},
+   {"id": "pier-south", "shape": "cylinder", "radius": 0.14, "height": 1.08, "sides": 12, "material": "stone", "at": [0, 0.54, 0.55]},
+   {"id": "cross-beam", "shape": "box", "size": [0.16, 0.14, 1.5], "bevel": 0.015, "material": "timber", "at": [0, 1.01, 0]}
+  ]
+ },
+ "parts": [
+  {"id": "deck", "shape": "box", "size": [6, 0.12, 1.6], "material": "plank", "at": [0, 1.14, 0]},
+  {"id": "stringers", "mirror": {"axis": "z"}, "parts": [
+   {"id": "stringer", "shape": "box", "size": [6, 0.1, 0.12], "material": "timber", "at": [0, 1.03, 0.62]}
+  ]},
+  {"id": "railings", "mirror": {"axis": "z"}, "parts": [
+   {"id": "rail", "shape": "box", "size": [6, 0.08, 0.08], "material": "timber", "at": [0, 1.96, 0.74]},
+   {"id": "posts", "use": "post", "at": [-2.93, 0, 0.74], "repeat": {"count": 7, "step": [0.9766666667, 0, 0]}}
+  ]},
+  {"id": "supports", "use": "support", "at": [-2.85, 0, 0], "repeat": {"count": 5, "step": [1.425, 0, 0]}},
+  {"id": "end-west", "socket": "bridge-end", "at": [-3, 1.2, 0], "rotate": [0, -90, 0]},
+  {"id": "end-east", "socket": "bridge-end", "at": [3, 1.2, 0], "rotate": [0, 90, 0]}
+ ]
+}

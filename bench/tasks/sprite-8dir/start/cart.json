@@ -1,0 +1,24 @@
+{
+ "name": "Lamplighter Cart",
+ "ground": true,
+ "palette": {"wood": "#8a5f3c", "dark-wood": "#5a3d27", "iron": "#3a3c42", "canvas": "#d9c79e", "glass": "#ffd27a"},
+ "parts": [
+  {"id": "bed", "shape": "box", "size": [1.2, 0.26, 0.72], "bevel": 0.02, "material": "wood", "at": [0, 0.56, 0]},
+  {"id": "side-boards", "mirror": {"axis": "z"}, "parts": [
+   {"id": "side-board", "shape": "box", "size": [1.2, 0.2, 0.04], "material": "dark-wood", "at": [0, 0.79, 0.34]}
+  ]},
+  {"id": "wheels", "mirror": {"axis": "z"}, "parts": [
+   {"id": "wheel", "shape": "cylinder", "radius": 0.3, "height": 0.07, "sides": 16, "material": "dark-wood", "rotate": [90, 0, 0], "at": [0.18, 0.3, 0.42]},
+   {"id": "hub", "shape": "cylinder", "radius": 0.07, "height": 0.1, "sides": 8, "material": "iron", "rotate": [90, 0, 0], "at": [0.18, 0.3, 0.47]}
+  ]},
+  {"id": "handles", "mirror": {"axis": "z"}, "parts": [
+   {"id": "handle", "shape": "box", "size": [0.9, 0.05, 0.05], "material": "wood", "at": [-1.0, 0.62, 0.26], "rotate": [0, 0, -8]}
+  ]},
+  {"id": "stand", "shape": "box", "size": [0.06, 0.45, 0.5], "material": "dark-wood", "at": [-0.5, 0.225, 0]},
+  {"id": "sack", "shape": "sphere", "radius": 0.24, "sides": 10, "rings": 6, "material": "canvas", "scale": [1.3, 0.8, 1], "at": [-0.2, 0.86, -0.08]},
+  {"id": "pole", "shape": "cylinder", "radius": 0.03, "height": 1.2, "sides": 8, "material": "iron", "at": [0.55, 1.2, 0.28]},
+  {"id": "arm", "shape": "box", "size": [0.32, 0.03, 0.03], "material": "iron", "at": [0.7, 1.78, 0.28]},
+  {"id": "lantern", "shape": "box", "size": [0.16, 0.22, 0.16], "bevel": 0.02, "material": "glass", "at": [0.82, 1.62, 0.28]},
+  {"id": "crate", "shape": "box", "size": [0.34, 0.3, 0.3], "material": "wood", "at": [0.35, 0.84, -0.14], "rotate": [0, 20, 0]}
+ ]
+}
