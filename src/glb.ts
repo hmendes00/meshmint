@@ -1,5 +1,6 @@
 import {VERSION} from './version.js';
 import {bounds} from './geometry.js';
+import {hexToLinear} from './srgb.js';
 import type {V3} from './types.js';
 import type {Compiled} from './compile.js';
 const pad=(n:number)=>(n+3)&~3;
@@ -42,8 +43,7 @@ export function makeGLB(s:Compiled):Uint8Array{
     facePrimitiveTriangles:m.topology.faces.map(f=>[group[f.triangleStart],slots.size?relative[f.triangleStart]:f.triangleStart,f.triangles])
    }:{}),...(m.surface?{surface:m.surface}:{})}}}:{}),primitives};
  });
- const lin=(x:number)=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
- const rgb=(color:string)=>color.slice(1).match(/../g)!.map(x=>lin(parseInt(x,16)/255));
+ const rgb=(color:string)=>hexToLinear(color);
  const materials=s.materials.map(m=>({name:m.name,pbrMetallicRoughness:{
    baseColorFactor:[...rgb(m.color),m.opacity??1],roughnessFactor:m.roughness,metallicFactor:m.metallic,
    ...(m.texture!==undefined?{baseColorTexture:{index:m.texture}}:{}),
@@ -73,10 +73,7 @@ export function makeGLB(s:Compiled):Uint8Array{
   extensionsUsed:[lightKey],
   extensions:{[lightKey]:{lights:activeLights.map(l=>({
    name:l.id,type:'point',intensity:l.intensity,range:l.range,
-   color:[1,3,5].map(i=>{
-    const v=parseInt(l.color.slice(i,i+2),16)/255;
-    return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
-   })
+   color:hexToLinear(l.color)
   }))}}
  }:{};
  const images=s.images.map(im=>{

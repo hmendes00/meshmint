@@ -1,14 +1,11 @@
 import type {V3, Material} from './types.js';
+import {hexToLinear} from './srgb.js';
 
 /** Use linear-light colors because glTF COLOR_0 stores linear multipliers. */
 export function sculptLinearColor(m:Material):V3 {
  const input=typeof m==='string'?m:m.color;
  if(typeof input!=='string'||!/^#[0-9a-f]{6}$/i.test(input))throw Error('Sculpt tint requires six-digit hex colors.');
- const decode=(i:number)=>{
-  const x=parseInt(input.slice(i,i+2),16)/255;
-  return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
- };
- return [decode(1),decode(3),decode(5)];
+ return hexToLinear(input);
 }
 type TintVolume={field:(x:number,y:number,z:number)=>number;material:string;feather:number};
 export function paintSculptTint(vertices:readonly V3[],palette:Readonly<Record<string,Material>>,base:string,volumes:readonly TintVolume[]){

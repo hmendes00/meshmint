@@ -8,6 +8,9 @@ reports know what to expect.
 
 Engine-ready export presets: `--engine godot|unity|unreal|three` on build and lod. See examples/ENGINES.md.
 
+### Output bytes
+- GLB material and light colors, and sculpt vertex tints, now come from a fixed sRGB-to-linear table instead of a run-time `**`. On Node 22 the values are unchanged. On Node 24 and later, 0.87.0 wrote 32 of the 256 channel levels one bit differently (V8 changed pow); those builds now match Node 22. Geometry was already identical across these Node versions.
+
 ### Engine export presets (new)
 - `--engine godot|unity|unreal|three` on `<recipe.json> <output-directory>`
   builds and on `lod`. Library: `engine` in `build`/`buildAsync` options

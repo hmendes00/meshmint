@@ -161,3 +161,12 @@ test('CLI --engine writes the engine files and keeps other commands strict',asyn
   }
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('sRGB to linear uses fixed constants, so colors do not depend on the Node version',async()=>{
+ const {srgbByteToLinear,hexToLinear}=await import('../dist/srgb.js');
+ // 32 of the 256 bytes, 0x12 among them, come out one bit different from ** on Node 24.
+ assert.equal(srgbByteToLinear(0x12),0.006048833022857055);
+ assert.deepEqual(hexToLinear('#000000'),[0,0,0]);
+ assert.equal(srgbByteToLinear(255),1);
+ assert.throws(()=>srgbByteToLinear(256));
+});
