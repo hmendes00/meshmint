@@ -20,7 +20,7 @@ Agents must not see this directory, which holds the reference solutions.
 Point them at an extracted release instead:
 
 ```bash
-npm run release:zip && unzip -q ../MeshMint-v0.89.0-SDK.zip -d /tmp/meshmint-sdk
+npm run release:zip && unzip -q ../MeshMint-v0.90.0-SDK.zip -d /tmp/meshmint-sdk
 ```
 
 ```bash

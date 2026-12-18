@@ -4,7 +4,7 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.90.0
 
 Composable operators, stage 2: `branch` and `loft`. See examples/OPERATORS.md.
 
