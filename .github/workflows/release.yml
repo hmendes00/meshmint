@@ -1,6 +1,11 @@
-# Tag and publish a GitHub release whenever package.json carries a version that has no tag yet.
-# Release notes are that version's section of MIGRATION.md. npm publishing stays manual.
-name: GitHub release
+# Release whatever version package.json carries, once: when that version is not on npm yet, test,
+# package and publish it there; when it has no GitHub release yet, tag and release it with that
+# version's section of MIGRATION.md. Every run builds, tests and packages, so a change to this
+# workflow is checked even when there is nothing to publish.
+#
+# npm publishing uses trusted publishing (OIDC): no npm token is stored anywhere. It needs the
+# package's Trusted Publisher on npmjs.com set to this repository and this workflow file.
+name: Release
 
 on:
   push:
@@ -10,26 +15,69 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create the tag and release if missing
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+
+      - name: Find what is missing
+        id: state
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
-          tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
-            exit 0
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$(npm view "meshmint@$version" version 2>/dev/null || true)" = "$version" ]; then
+            echo "npm=done" >> "$GITHUB_OUTPUT"; echo "npm already has $version."
+          else
+            echo "npm=missing" >> "$GITHUB_OUTPUT"; echo "npm does not have $version yet."
           fi
-          awk -v h="## $version" '$0==h{on=1;next} on&&/^## /{exit} on' MIGRATION.md > notes.md
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "github=done" >> "$GITHUB_OUTPUT"; echo "GitHub release v$version exists."
+          else
+            echo "github=missing" >> "$GITHUB_OUTPUT"; echo "GitHub release v$version is missing."
+          fi
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Package the SDK
+        run: |
+          npm run release:zip -- "$RUNNER_TEMP/meshmint-sdk.zip"
+          mkdir "$RUNNER_TEMP/sdk"
+          unzip -q "$RUNNER_TEMP/meshmint-sdk.zip" -d "$RUNNER_TEMP/sdk"
+          test "$(node -p "require('$RUNNER_TEMP/sdk/package.json').version")" = "${{ steps.state.outputs.version }}"
+
+      - name: Publish to npm
+        if: steps.state.outputs.npm == 'missing'
+        working-directory: ${{ runner.temp }}/sdk
+        run: npm publish --access public
+
+      - name: Create the GitHub tag and release
+        if: steps.state.outputs.github == 'missing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.state.outputs.version }}"
+          awk -v h="## $version" '$0==h{on=1;next} on&&/^## /{exit} on' MIGRATION.md > "$RUNNER_TEMP/notes.md"
           {
             echo "Install: \`npm install meshmint@$version\` or \`npx meshmint\`. MCP server: \`npx -y meshmint mcp\`."
             echo
-            cat notes.md
-          } > release-notes.md
-          gh release create "$tag" --target "$GITHUB_SHA" --title "MeshMint $version" --notes-file release-notes.md
+            cat "$RUNNER_TEMP/notes.md"
+          } > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "MeshMint $version" --notes-file "$RUNNER_TEMP/release-notes.md"
