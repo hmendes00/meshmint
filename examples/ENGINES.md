@@ -17,7 +17,7 @@ asks for two lower levels: 300 and 200 of 444 triangles.
 
 | Engine | Collider node | LODs (`lod --engine`) | Helper | Steps in the engine |
 |---|---|---|---|---|
-| Godot 4 | `<id>-convcolonly` box mesh | `model.glb` with every level, plus `model.glb.import` and `meshmint_import.gd` | Written next to the GLB | None: copy the output folder into the project |
+| Godot 4 | `<id>-convcolonly` box mesh | `model.glb` with every level, plus `model.glb.import` and `meshmint_import.gd` | Written next to the GLB | None: copy the output folder into the project (Godot skips its `review/`) |
 | Unity 6 (glTFast) | Empty node, `extras.meshmint` box size | `model.glb` with every level | [MeshMintImporter.cs](../engines/unity/Editor/MeshMintImporter.cs), copied once | None after the one-time copy |
 | Unreal Engine 5 | `UBX_<RenderMeshName>_NN` box mesh | `lod0.glb`, `lod1.glb`, ... | [Notes](../engines/unreal/README.md) | Import options, and one LOD import per level |
 | three.js | Empty node, `userData.meshmint` | `model.glb` with every level | [meshmint-three.mjs](../engines/three/meshmint-three.mjs) | Call `applyMeshMint` after loading |
@@ -30,12 +30,51 @@ asks for two lower levels: 300 and 200 of 444 triangles.
   them to centimeters and +Z up. No preset rescales or rotates geometry.
   Engines place props by their pivot, so a preset warns with `ENGINE_PIVOT`
   when the pivot is not the base center. Set `"ground": true` unless the
-  offset is intended.
+  offset is intended. `"ground": true` centers X/Z on the bounds of every
+  part, so an accessory on one side (a cart's shafts, a barrel's tap) moves
+  the pivot off the body; the build says so with `GROUND_SHIFTED` and the
+  distance. `"ground": "y"` lifts the asset to the floor and keeps the
+  authored X/Z origin as the pivot (no `ENGINE_PIVOT`; `conventions.pivot` is
+  `authored origin, on the floor`).
 - **Names.** Part, socket and material names stay as in the recipe. Godot is
   the one exception: it rewrites `. : @ / " %` in node names, so the Godot
   preset does that first and lists each change in `renamed`.
 - **Colliders** are MeshMint's box colliders (`{"collider":{"box":[x,y,z]}}`),
-  centered on their node.
+  centered on their node. Every build checks them against the exported mesh
+  (see [collider coverage](#collider-coverage)).
+
+### Collider coverage
+
+A collider that stops 2 cm short of a lid handle looks right in every view.
+So whenever a recipe declares colliders, the build reads the GLB back and
+reports, as warnings that never fail the build (also with `--strict`):
+
+| Code | When |
+|---|---|
+| `COLLIDER_PARTIAL` | A part is partly inside a collider and sticks out of every collider by more than 5 mm. One warning per part, with the distance, the side (`+Y`) and how many vertices. |
+| `COLLIDER_UNCOVERED` | Parts no collider reaches at all, in one warning. Often on purpose (a floor slab, a door frame); list them in `allowOutside` if so. |
+| `COLLIDER_BELOW_FLOOR` | A collider reaches below the asset's lowest point. |
+| `COLLIDER_OVERSIZED` | A collider reaches past the visible asset by more than 10% of its size on that axis. |
+
+Thin accessories that may stick out are a judgement call: name them in the
+collider, `{"collider":{"box":[0.76,0.97,0.76],"allowOutside":["tap*","rope-loop"]}}`
+(a part or group id; `name*` matches a prefix). The list is kept in the GLB
+(`extras.meshmint.allowOutside`), so a later check sees it too. For example,
+the brine barrel with `{"box":[0.77,0.95,0.77]}` at `[0,0.475,0]` reports
+`Part lid-handle sticks out of every collider by up to 0.02 m (+Y; 48 of 96 vertices)`,
+and the engine lantern reports its roof eaves (3 cm).
+
+`node cli.mjs collider-coverage model.glb [options.json]` runs the same check
+on any GLB: MeshMint collider markers, or engine-named collision meshes (Godot
+`-col`, `-colonly`, `-convcol`, `-convcolonly`; Unreal `UBX_`, `UCX_`, `USP_`,
+`UCP_`), each taken as the box around its vertices in its own frame. Options:
+`tolerance` (meters, default 0.005), `allow` (part ids) and `oversize`
+(default 0.1). As a check it is `ok: false` when anything is reported. The
+report lists `colliders`, `floor`, `bodyBounds` and every part that sticks out
+(`parts`, with `allowed: true` for allowed ones). Skinned parts are listed
+in `unchecked`; only level 0 of a multi-LOD file is checked. The API is
+`auditColliderCoverage(glb, options)`; the MCP `check` tool runs it as kind
+`collider-coverage`.
 
 ### LOD levels and switch distances
 
@@ -76,6 +115,14 @@ does not run the engine, so use the checks below. The API takes the same
 adds `engine` and, except for Unreal, `combined` (`glb`, `files(glbName)`).
 The MCP `build` and `lod` tools take `engine` too; with `lod`, `out` must be
 a directory.
+
+With `--engine`, the `lod` output directory holds only what the engine
+imports: `model.glb` and the files the engine reads next to it (Unreal:
+`lod0.glb`, `lod1.glb`, ...). Review files go to `review/`: the per-level
+GLBs (except Unreal's), `lodN.svg` and `lod-report.json`, whose `file` fields
+are relative to the output directory (`review/lod1.glb`). Godot would import
+every GLB in the project as a scene, so `review/` holds a `.gdignore` and
+Godot skips it. For Unity and three.js, copy everything except `review/`.
 
 ## Godot 4
 
@@ -154,7 +201,7 @@ documented rule rather than pixels on screen.
 
 **Manual check in the editor:** open the project and the imported
 `model.glb`. In the 3D view, zoom out from the lantern: the ribs thin to four,
-then the finial goes, at the distances in `lod-report.json`. With Debug >
+then the finial goes, at the distances in `review/lod-report.json`. With Debug >
 Visible Collision Shapes on, run a scene with the lantern and a falling
 RigidBody3D: it lands on the lantern's box.
 

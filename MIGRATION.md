@@ -4,6 +4,72 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Reports that flag silently wrong output. GLB bytes are unchanged for existing
+recipes; reports gain warnings and fields, and `lod --engine` moves its
+review files.
+
+### Build reports (`build`, `inspect`, `buildAsync`, MCP `build`/`inspect`)
+- `ground` also takes `"y"` (lift to y=0, keep the authored X/Z origin) and
+  `"center"` (same as `true`). Any other value now fails with code `GROUND`
+  (was `BOOLEAN`).
+- New warning `GROUND_SHIFTED` (path `$.ground`) when `ground: true` moves
+  the origin more than 1 cm in X/Z, with the distance and the parts that set
+  the bounds. `"center"` builds the same GLB without it.
+- New report field `ground: {mode: "center"|"y", shift: [x,y,z]}` when the
+  recipe sets `ground`.
+- A recipe with colliders gets collider coverage warnings read from its GLB:
+  `COLLIDER_PARTIAL` (path `$part.<id>`), `COLLIDER_UNCOVERED` (`$part`),
+  `COLLIDER_BELOW_FLOOR` and `COLLIDER_OVERSIZED` (`$collider.<id>`), and
+  `COLLIDER_UNCHECKED` if the GLB could not be read. Example recipes that now
+  warn: `engine-lantern.json` (roof eaves), `kit-door.json`,
+  `operator-fracture-pillar.json`, `operator-combined-stash.json`;
+  `GROUND_SHIFTED`: `operator-attach-critter.json`,
+  `operator-branch-roots.json`, `operator-combined-camp.json`,
+  `operator-scatter-rocks.json`.
+- `--strict` (and `strict: true`) does not turn `GROUND_SHIFTED` or the
+  `COLLIDER_*` warnings into errors. When a strict build fails, its errors
+  come first in `diagnostics`.
+- Colliders take `allowOutside` (part or group ids, `name*` for a prefix),
+  written to the collider node's `extras.meshmint.allowOutside` only when
+  given.
+- With `engine`, ground `"y"` gives `conventions.pivot`
+  `"authored origin, on the floor"` and no `ENGINE_PIVOT`.
+
+### New check: `collider-coverage`
+- CLI `meshmint collider-coverage <asset.glb> [options.json]`, API
+  `auditColliderCoverage(glb, {tolerance, allow, oversize})`, MCP `check`
+  kind `collider-coverage`. Envelope plus `colliders`, `floor`,
+  `bodyBounds`, `tolerance`, `parts`. `ok` is false (exit 1) when anything is
+  reported, including `COLLIDER_NONE` for a GLB without colliders.
+
+### MCP `check`
+- `checks: [{kind, ...}, ...]` (1–16) runs several checks in one call:
+  `results` per check (with `kind`), `ok` true when all pass, warnings with
+  paths prefixed `$checks.<i>:`, unchecked entries with `check: <i>`. `kind`
+  is no longer required when `checks` is given.
+
+### `lod --engine` (CLI and MCP `lod` with `engine`)
+- The output directory holds only what the engine imports. Per-level
+  `lodN.glb` (except for Unreal, whose per-level files are the deliverable),
+  `lodN.svg` (CLI) and `lod-report.json` move to `review/`; Godot gets
+  `review/.gdignore`. `levels[].file` reads `review/lodN.glb`. The CLI result
+  adds `review: "review"`, and for Unreal `engine.files` lists the
+  `lodN.glb` files (was empty). Without an engine nothing moves.
+
+### `hero-sculpt`
+- A visible carve stroke in `report.brushes` gains `depth: {samples,
+  requested: {min, median}, achieved: {min, median, max}}` in meters, and
+  `checked` gains `carve-depth`. New warning `SCULPT_SHALLOW` (path
+  `$.brushes.<i>`) when the achieved median is under 60% of the requested
+  median or the achieved minimum under 25% of it.
+
+### `sprites` (directions mode)
+- New warning `SPRITE_ORIGIN_OFFSET` (in the result and the manifest's
+  `warnings`) when the asset's ground footprint is far from `origin` in X/Z,
+  or `origin` y is far from its lowest point.
+
 ## 0.92.0
 
 Sprite sheets for 2D-look games built in 3D. All changes are additive:

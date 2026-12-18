@@ -237,14 +237,16 @@ const UNCHECKED:Record<Engine,Unchecked>={
 /** Apply one preset to a built scene. lods are set for a combined multi-LOD scene. */
 export function exportForEngine(s:Compiled,engine:Engine,lods?:EngineLOD[]){
  const e=engineScene(s,engine),warnings=[...e.warnings];
- const b=s.report.bounds,grounded=Math.abs(b.min[1])<1e-5&&Math.abs(b.min[0]+b.max[0])<1e-5&&Math.abs(b.min[2]+b.max[2])<1e-5;
- if(!grounded)warnings.push({code:'ENGINE_PIVOT',path:'$.ground',message:'The pivot is not at the base center (bounds min '+b.min.map(round).join(', ')+'). Engines place props by their pivot; set "ground": true unless the offset is intended.'});
+ const b=s.report.bounds,floor=Math.abs(b.min[1])<1e-5,grounded=floor&&Math.abs(b.min[0]+b.max[0])<1e-5&&Math.abs(b.min[2]+b.max[2])<1e-5;
+ // ground "y" keeps the authored X/Z origin on purpose: a pivot on the floor at that origin is what was asked.
+ const authored=floor&&s.report.ground?.mode==='y';
+ if(!grounded&&!authored)warnings.push({code:'ENGINE_PIVOT',path:'$.ground',message:'The pivot is not at the base center (bounds min '+b.min.map(round).join(', ')+'). Engines place props by their pivot; set "ground": true (center the base) or "y" (floor only, keep the authored X/Z origin) unless the offset is intended.'});
  const godotLODs=engine==='godot'&&lods!==undefined;
  // Godot only sees the ranges through the .import file, so the file names come from the scene that is written.
  const files=(glb:string):EngineFile[]=>godotLODs?[{name:glb+'.import',data:godotImportFile(e.scene,lods!)},{name:GODOT_IMPORT_SCRIPT_NAME,data:GODOT_IMPORT_SCRIPT}]:[];
  const checked=['engine-collider-naming',...(engine==='godot'?['godot-name-suffixes']:[]),...(lods?['engine-lod-ranges']:[])];
  const report=(glb:string):EngineReport=>({engine,import:glb,
-  conventions:{units:'m',up:'+Y',front:'+Z',pivot:grounded?'base center':'recipe origin',converted:CONVENTIONS[engine]},
+  conventions:{units:'m',up:'+Y',front:'+Z',pivot:grounded?'base center':authored?'authored origin, on the floor':'recipe origin',converted:CONVENTIONS[engine]},
   colliders:e.colliders,...(lods?{lods}:{}),renamed:e.renamed,helpers:engineHelpers(engine,!!lods),
   checked,unchecked:[UNCHECKED[engine]],warnings});
  return {scene:e.scene,files,report};

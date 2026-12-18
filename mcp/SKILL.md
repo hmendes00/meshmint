@@ -36,8 +36,14 @@ a new build, never an edit of the exported file.
    with the kind that matches the request: `revision-check` (an update must
    keep sockets, colliders, clips and budgets), `mesh-clearance` (an opening
    must stay clear of art), `route-clearance` (a body must pass the
-   colliders), `lod-review` (an LOD must keep its outline), `palette-audit`.
+   colliders), `lod-review` (an LOD must keep its outline), `palette-audit`,
+   `collider-coverage` (colliders must cover the visible parts). Several
+   checks in one call: `checks: [{"kind": ...}, {"kind": ...}]`.
    A pass covers only what `checked` lists; read `unchecked` and `warnings`.
+   Build warnings matter too: `GROUND_SHIFTED` (`"ground": true` moved the
+   origin to center accessories; `"ground": "y"` keeps it) and
+   `COLLIDER_PARTIAL` (a part sticks out of the colliders by the distance
+   given; grow the collider or list the part in `allowOutside`).
 6. **Revise.** Edit the recipe file (or use `patch` for named part, palette
    and face edits), build to a new output, preview again. Repeat from 3.
    When the request is a size under constraints ("as wide as the budget
@@ -54,7 +60,7 @@ do not build and preview them one by one.
    for the numbers that vary (or `defineKnobs` in `bases`, as in `revise`).
 2. **One batch call.** `build_set` with every item (`{"name": "crate-07",
    "base": "crate", "knobs": {"width": 0.8}}`, a recipe path or an inline
-   recipe), the set's rules in `checks` (`palette`, `maxTriangles`,
+   `recipeJson`: do not write one file per item first), the set's rules in `checks` (`palette`, `maxTriangles`,
    `totalTriangles`, `maxSize`) and a new `out`. Add `preview: true` to get
    the sheet in the same call.
 3. **One sheet.** Otherwise `preview` with `set: ["<out>"]`: one labeled

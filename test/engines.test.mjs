@@ -150,8 +150,15 @@ test('CLI --engine writes the engine files and keeps other commands strict',asyn
   const env=JSON.parse(lod.stdout);
   assert.deepEqual(env.engine.files,['model.glb','model.glb.import','meshmint_import.gd']);
   assert.ok(env.checked.includes('engine-lod-ranges'));
-  assert.deepEqual((await readdir(join(dir,'out'))).sort(),['lod-report.json','lod0.glb','lod0.svg','lod1.glb','lod1.svg','lod2.glb','lod2.svg','meshmint_import.gd','model.glb','model.glb.import']);
-  assert.equal(JSON.parse(await readFile(join(dir,'out','lod-report.json'),'utf8')).engine.engine,'godot');
+  // The engine folder holds only what Godot imports; review files sit in review/, which Godot skips (.gdignore).
+  assert.deepEqual((await readdir(join(dir,'out'))).sort(),['meshmint_import.gd','model.glb','model.glb.import','review']);
+  assert.deepEqual((await readdir(join(dir,'out','review'))).sort(),['.gdignore','lod-report.json','lod0.glb','lod0.svg','lod1.glb','lod1.svg','lod2.glb','lod2.svg']);
+  const report=JSON.parse(await readFile(join(dir,'out','review','lod-report.json'),'utf8'));
+  assert.equal(report.engine.engine,'godot');assert.equal(report.levels[1].file,'review/lod1.glb');
+  const unreal=run('lod',file('examples/engine-lantern.json'),file('examples/engine-lantern-lod.json'),'out-unreal','--engine','unreal');
+  assert.equal(unreal.status,0,unreal.stderr);
+  assert.deepEqual(JSON.parse(unreal.stdout).engine.files,['lod0.glb','lod1.glb','lod2.glb']);
+  assert.deepEqual((await readdir(join(dir,'out-unreal'))).sort(),['lod0.glb','lod1.glb','lod2.glb','review']);
   const b=run(file('examples/engine-lantern.json'),'build','--engine','unreal');
   assert.equal(b.status,0,b.stderr);
   assert.equal(JSON.parse(b.stdout).engine.colliders[0].node,'UBX_pedestal_00');

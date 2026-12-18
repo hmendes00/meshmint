@@ -2160,6 +2160,17 @@
                   ],
                   "minItems": 3,
                   "maxItems": 3
+                },
+                "allowOutside": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "minItems": 1,
+                  "maxItems": 256,
+                  "description": "Part or group ids (\"name*\" for a prefix) that may stick out of the colliders without a COLLIDER_PARTIAL or COLLIDER_UNCOVERED warning."
                 }
               },
               "required": [
@@ -7841,7 +7852,18 @@
       "maxItems": 1024
     },
     "ground": {
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": [
+            "center",
+            "y"
+          ]
+        }
+      ],
+      "description": "true or \"center\": lift to y=0 and center X/Z on the bounds of every part (true warns GROUND_SHIFTED when that moves the origin more than 1 cm). \"y\": lift to y=0 only, keeping the authored X/Z origin."
     },
     "budget": {
       "type": "object",

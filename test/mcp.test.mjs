@@ -213,6 +213,15 @@ test('patch, lod, checks and docs',async()=>{
  assert.equal(review.renderer,'cpu');assert.equal(typeof review.pass,'boolean');
  assert.ok(!(await readdir(root)).some(f=>f.startsWith('.meshmint-review')));
  assert.equal(structured(await server.call('check',{kind:'palette-audit',recipe:'lantern.json'})).used,5);
+ // Several checks in one call: each runs on its own; warnings carry their check index; one bad check does not hide the rest.
+ const many=await server.call('check',{checks:[{kind:'palette-audit',recipe:'lantern.json'},{kind:'mesh-clearance',glb:'build-1/model.glb',plan:{zones:[{id:'core',min:[-.1,.5,-.1],max:[.1,.7,.1]}]}},{kind:'collider-coverage'}]});
+ const m=structured(many);assert.equal(many.isError,true);
+ assert.deepEqual(m.results.map(r=>[r.kind,r.ok]),[['palette-audit',true],['mesh-clearance',false],['collider-coverage',false]]);
+ assert.ok(m.warnings.some(w=>w.path.startsWith('$checks.2:')&&w.code==='ARGUMENT'));
+ refused(await server.call('check',{kind:'palette-audit',checks:[{kind:'palette-audit',recipe:'lantern.json'}]}),'ARGUMENT');
+ // The starter lantern has no collider: the coverage check says so instead of passing.
+ const none=structured(await server.call('check',{kind:'collider-coverage',glb:'build-1/model.glb'}));
+ assert.deepEqual([none.ok,none.warnings.map(w=>w.code)],[false,['COLLIDER_NONE']]);
  const index=await server.call('docs',{});
  assert.match(index.content[0].text,/- skill:/);assert.match(index.content[0].text,/- preview:/);
  assert.match((await server.call('docs',{topic:'skill'})).content[0].text,/^---\nname: meshmint/);
@@ -229,7 +238,8 @@ test('build and lod take an engine: engine naming, engine files and what to veri
  assert.equal(u.engine.import,'lantern.glb');assert.equal(u.engine.colliders[0].node,'UBX_pedestal_00');
  const levels=[{ratio:.7,maxError:.01,sides:6,drop:['rib-1','rib-3','rib-5','rib-7','front-mask'],distance:5}];
  const l=structured(await server.call('lod',{recipe:'engine-lantern.json',levels,engine:'godot',out:'engine-lod'}));
- assert.deepEqual(l.files,['engine-lod/lod0.glb','engine-lod/lod1.glb','engine-lod/model.glb','engine-lod/model.glb.import','engine-lod/meshmint_import.gd','engine-lod/lod-report.json']);
+ assert.deepEqual(l.files,['engine-lod/review/lod0.glb','engine-lod/review/lod1.glb','engine-lod/model.glb','engine-lod/model.glb.import','engine-lod/meshmint_import.gd','engine-lod/review/lod-report.json']);
+ assert.deepEqual((await readdir(join(root,'engine-lod'))).sort(),['meshmint_import.gd','model.glb','model.glb.import','review'],'only what Godot imports sits next to model.glb');
  assert.deepEqual(l.engine.lods.map(x=>[x.begin,x.end]),[[0,5],[5,null]]);
  assert.match(await readFile(join(root,'engine-lod','model.glb.import'),'utf8'),/visibility_range_begin": 5\.0/);
  refused(await server.call('lod',{recipe:'engine-lantern.json',levels,engine:'godot',out:'engine-lod.glb'}),'ARGUMENT');

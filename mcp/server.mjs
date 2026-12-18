@@ -171,7 +171,7 @@ async function docs(a){
  const file=topics[topic];
  if(!file||!await exists(join(SDK,file)))fail('DOCS_UNKNOWN','$args.topic',`No guide named ${a.topic}. Call docs with topic "index" for the list.`);
  const text=await readFile(join(SDK,file),'utf8');
- const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, build_set for many assets at once, inspect, preview, patch, lod, revise (for `meshmint revise`), sprites (for `meshmint sprites`), recolor_sheet (for `meshmint recolor-sheet`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
+ const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, build_set for many assets at once, inspect, preview, patch, lod, revise (for `meshmint revise`), sprites (for `meshmint sprites`), recolor_sheet (for `meshmint recolor-sheet`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit, collider-coverage; or checks for several in one call).';
  return {text:text+(['skill','mcp','sets'].includes(topic)?'':note),value:{ok:true,topic,file}};
 }
 
@@ -348,11 +348,15 @@ async function lod(root,a){
  if(single){await root.writeNew(out,series.levels[0].glb,'$args.out');files.push(root.show(out));}
  else{
   await root.makeDir(out,'$args.out');
-  for(const [i,l] of list.entries()){await root.writeNew(join(out,'lod'+i+'.glb'),l.glb,'$args.out');files.push(root.show(join(out,'lod'+i+'.glb')));}
+  // With an engine, out holds only what the engine imports; per-level review GLBs and lod-report.json go to review/ (Godot skips it: .gdignore).
+  const review=a.engine?'review/':'',levelDir=a.engine&&series.combined?review:'';
+  if(a.engine==='godot')await root.writeNew(join(out,'review','.gdignore'),'','$args.out');
+  for(const [i,l] of list.entries()){await root.writeNew(join(out,levelDir+'lod'+i+'.glb'),l.glb,'$args.out');files.push(root.show(join(out,levelDir+'lod'+i+'.glb')));}
+  if(levelDir)levels.forEach(l=>{l.file=levelDir+l.file;});
   // With an engine, model.glb holds every level in one scene (except for Unreal), plus any files the engine reads next to it.
   const extra=series.combined?[{name:'model.glb',data:series.combined.glb},...series.combined.files('model.glb')]:[];
   for(const f of extra){await root.writeNew(join(out,f.name),f.data,'$args.out');files.push(root.show(join(out,f.name)));}
-  await root.writeNew(join(out,'lod-report.json'),JSON.stringify({levels,...(series.engine?{engine:series.engine}:{})},null,2)+'\n','$args.out');files.push(root.show(join(out,'lod-report.json')));
+  await root.writeNew(join(out,review+'lod-report.json'),JSON.stringify({levels,...(series.engine?{engine:series.engine}:{})},null,2)+'\n','$args.out');files.push(root.show(join(out,review+'lod-report.json')));
  }
  const {checked:_c,unchecked:_u,warnings:_w,...engine}=series.engine??{};
  return envelope({ok:series.ok,checked:series.checked,unchecked:[...series.unchecked,{area:'silhouette',reason:'Fewer sides or dropped parts change the outline unevenly around the asset.',enable:'Call preview on each level with orbit 8, or check kind lod-review.'}],
@@ -590,8 +594,26 @@ async function buildSet(root,a){
  return {value,content:[{type:'text',text},...(sheet?[sheet.image]:[])]};
 }
 
-const CHECKS=['revision-check','mesh-clearance','route-clearance','lod-review','palette-audit'];
+const CHECKS=['revision-check','mesh-clearance','route-clearance','lod-review','palette-audit','collider-coverage'];
+// Several checks in one call: each runs on its own, so one failure never hides the others.
 async function runCheck(root,a){
+ if(a.checks===undefined){if(a.kind===undefined)fail('ARGUMENT','$args.kind','Give kind for one check, or checks for several.');return runOneCheck(root,a);}
+ if(a.kind!==undefined)fail('ARGUMENT','$args','Give kind (one check) or checks (several), not both.');
+ for(const k of Object.keys(a))if(k!=='checks')fail('ARGUMENT','$args.'+k,'With checks, put every argument inside each check: {"checks":[{"kind":…,…},…]}.');
+ const results=[];
+ for(const [i,c] of a.checks.entries()){
+  const at='$args.checks.'+i;
+  try{
+   check(CHECK_ITEM,c,at);
+   if(c.checks!==undefined)fail('ARGUMENT',at+'.checks','Checks do not nest.');
+   const r=await runOneCheck(root,c),v=r.value??r;
+   results.push({kind:c.kind,...v});
+  }catch(e){results.push({kind:c?.kind,ok:false,checked:[],unchecked:[],warnings:[],diagnostics:errorDiagnostics(e).map(d=>({...d,path:d.path.startsWith('$args')?at+d.path.slice(5):d.path}))});}
+ }
+ return envelope({ok:results.every(r=>r.ok),checked:[...new Set(results.flatMap(r=>r.checked))],unchecked:results.flatMap(r=>r.unchecked.map(u=>({...u,check:results.indexOf(r)}))),
+  warnings:results.flatMap((r,i)=>[...r.warnings,...(r.diagnostics??[])].map(w=>({code:w.code,path:'$checks.'+i+':'+w.path,message:w.message}))),results});
+}
+async function runOneCheck(root,a){
  const need=(keys,why)=>{for(const k of keys)if(a[k]===undefined)fail('ARGUMENT','$args.'+k,`${a.kind} needs ${keys.join(' and ')}. ${why}`);};
  const plan=async (required)=>{
   if(a.plan!==undefined&&a.planFile!==undefined)fail('ARGUMENT','$args','Give plan or planFile, not both.');
@@ -615,6 +637,11 @@ async function runCheck(root,a){
   need(['glb'],'Give the GLB whose colliders the route must pass.');
   const {auditRouteClearance}=await import('../dist/route-clearance.js');
   return envelope(await auditRouteClearance(await bytes('glb'),await plan('The plan is {"body":{"size":[x,y,z],"offset"?},"points":[[x,y,z],...],"contact"?}.')));
+ }
+ if(a.kind==='collider-coverage'){
+  need(['glb'],'Give the GLB whose colliders should cover its visible parts.');
+  const {auditColliderCoverage}=await lib();
+  return envelope(auditColliderCoverage(await bytes('glb'),await plan()??{}));
  }
  if(a.kind==='palette-audit'){
   const {auditPalette}=await import('../dist/palette-audit.js'),{recipe,source}=await loadRecipe(root,a),r=await auditPalette(recipe);
@@ -720,11 +747,12 @@ export const TOOLS=[
    engine:{...ENGINE_PARAM,description:ENGINE_PARAM.description+' With LODs, godot, unity and three also get model.glb holding every level, with switch distances; unreal gets per-level files.'}},required:['levels','out'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:lod},
  {name:'check',title:'Run an asset check',
-  description:'Run one MeshMint check and return its report in the shared envelope (ok, checked, unchecked, warnings); ok false means the check failed. Kinds: revision-check compares an approved GLB (before) with a revision (after): markers, sockets, colliders, clips and budgets, with plan as the contract, e.g. {"profile":"art-only"} or {"profile":"materials-only","budget":{"triangles":3500}}. mesh-clearance tests that no visible triangle of glb enters play zones, plan {"zones":[{"id","min","max"}]}. route-clearance sweeps a body box along points against the GLB colliders. lod-review compares base and candidate silhouettes in fixed cameras with protected openings and landmarks (plan as in docs topic lod-review; rendered on the CPU). palette-audit lists used, unused and duplicate materials of a recipe. A pass covers only what checked lists.',
+  description:'Run one MeshMint check and return its report in the shared envelope (ok, checked, unchecked, warnings); ok false means the check failed. Kinds: revision-check compares an approved GLB (before) with a revision (after): markers, sockets, colliders, clips and budgets, with plan as the contract, e.g. {"profile":"art-only"} or {"profile":"materials-only","budget":{"triangles":3500}}. mesh-clearance tests that no visible triangle of glb enters play zones, plan {"zones":[{"id","min","max"}]}. route-clearance sweeps a body box along points against the GLB colliders. lod-review compares base and candidate silhouettes in fixed cameras with protected openings and landmarks (plan as in docs topic lod-review; rendered on the CPU). palette-audit lists used, unused and duplicate materials of a recipe. collider-coverage tests that the GLB colliders cover every visible part (COLLIDER_PARTIAL names each part that sticks out and by how much), stay above the floor and near the body, plan optional {"tolerance":0.005,"allow":["tap","rope-*"],"oversize":0.1}. To run several checks in one call, give checks: a list of {kind, ...the same arguments}; the result has ok (all passed), every warning prefixed with its check index, and results per check. A pass covers only what checked lists.',
   inputSchema:{type:'object',properties:{kind:{type:'string',enum:CHECKS},
-   glb:{type:'string',description:'GLB path (mesh-clearance, route-clearance).'},before:{type:'string',description:'Approved GLB path (revision-check).'},after:{type:'string',description:'Revised GLB path (revision-check).'},
+   checks:{type:'array',minItems:1,maxItems:16,items:{type:'object'},description:'Several checks in one call, each {kind, glb?, before?, after?, recipe?, recipeJson?, plan?, planFile?, out?}. Use instead of kind.'},
+   glb:{type:'string',description:'GLB path (mesh-clearance, route-clearance, collider-coverage).'},before:{type:'string',description:'Approved GLB path (revision-check).'},after:{type:'string',description:'Revised GLB path (revision-check).'},
    ...recipeProps,plan:{type:'object',description:'Inline plan or contract for the check.'},planFile:{type:'string',description:'Path to the plan JSON instead of plan. lod-review paths inside it resolve against its directory.'},
-   out:{type:'string',description:'lod-review only: new directory for the report and diff images.'}},required:['kind'],additionalProperties:false},
+   out:{type:'string',description:'lod-review only: new directory for the report and diff images.'}},additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:runCheck},
  {name:'revise',title:'Revise an asset within constraints',
   description:'Change a recipe through named numeric knobs and let MeshMint search for the best value that still passes every check, in one call. Knobs come from the recipe ("knobs" block) or from request.knobs for a recipe you did not author: {"width":{"range":[0.8,1.7],"step":0.01,"bind":[{"part":"lintel","field":"size.0"},{"part":"jamb-east","field":"at.0","scale":0.5}]}}. request.change lists 1-4 knobs, most important first, each with toward "+" or "-" (as far as allowed; until "pass" moves only as far as needed) or a target value. request.keep holds what must not move: sockets (true or ids), floor, bounds ("x", "min.y"), parts, regions (boxes whose triangles stay exact) and profile (art-only, materials-only). request.require holds what the result must meet: clearance zones {id,min,max,colliders?}, budget {triangles, draws, materials, bytes} and kit {markers, width, height, floor, zones, ...}; the recipe\'s own budget also applies. Returns the best knob values, the new recipe (inline, or saved with out), each check\'s result, the limiting requirement for each knob (for example "opening 1.6 exceeds the recipe\'s triangles budget 340 (404)"), a diff to the base, and ok false with the blocking checks when nothing passes. With preview, returns a before/after image. See docs topic revise.',
@@ -753,6 +781,8 @@ export const TOOLS=[
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:recolorSheetTool},
 ];
 const listed=TOOLS.map(({run,...t})=>t);
+// One entry of check's checks list: the single-check arguments, kind required.
+const CHECK_ITEM=(()=>{const {checks:_,...properties}=TOOLS.find(t=>t.name==='check').inputSchema.properties;return {type:'object',properties,required:['kind'],additionalProperties:false};})();
 
 // ---------------------------------------------------------------- protocol
 async function callTool(root,params){

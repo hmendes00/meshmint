@@ -123,6 +123,16 @@ transparent gutter around each frame; every frame also keeps `margin` (default
 | `lighting`, `ink`, `fps` | As for per-clip sheets. |
 | `renderer` | `chromium` (default) or `cpu` for still props. |
 
+Game code places the sprite by its pivot, so `origin` should be where the
+asset stands. The bake warns `SPRITE_ORIGIN_OFFSET` (in the result and the
+manifest's `warnings`) when the asset's ground footprint (the X/Z extent of
+its lowest 5% of height, at least 2 cm) is centered more than a quarter of
+the asset's width (at least 5 cm) from `origin`, or when `origin` y is more
+than a quarter of its height (at least 5 cm) from its lowest point. A recipe
+with `"ground": true` recenters X/Z on all parts, accessories included (the
+build says so with `GROUND_SHIFTED`); `"ground": "y"` keeps the authored
+origin.
+
 A directions sheet is its own format. `sprite-preflight`, `sprite-equivalence`
 and the runtime player read per-clip `meshmint.sprite.v1` sheets; `--incremental`
 and `trim` apply only to those.

@@ -19,6 +19,8 @@ export type Compiled={recipe:Recipe; nodes:Node[]; roots:number[]; meshes:Mesh[]
 export class RecipeError extends Error{
  constructor(public diagnostics:Diagnostic[]){super(diagnostics.map(d=>d.path+': '+d.message).join('\n'));this.name='RecipeError'}
 }
+/** An X/Z origin move by ground: true larger than this (meters) is reported as GROUND_SHIFTED. */
+export const GROUND_SHIFT_NOTICE=0.01;
 const error=(code:string,path:string,message:string):never=>{throw new RecipeError([{code,path,message,severity:'error'}])};
 const obj=(v:unknown,p:string):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:error('OBJECT',p,'Expected an object.');
 const keys=(x:Record<string,unknown>,allowed:string[],p:string)=>{for(const k of Object.keys(x))if(!allowed.includes(k))error('UNKNOWN_KEY',p+'.'+k,'Unknown key. Allowed: '+allowed.join(', ')+'.')};
@@ -374,7 +376,7 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
  const components=r.components===undefined?{}:obj(r.components,'$.components');
  if(Object.keys(components).length>128)error('LIMIT','$.components','Define at most 128 components.');
  for(const k of Object.keys(components))arr(components[k],'$.components.'+k,1,1024);
- if(r.ground!==undefined&&typeof r.ground!=='boolean')error('BOOLEAN','$.ground','Expected true or false.');
+ if(r.ground!==undefined&&typeof r.ground!=='boolean'&&r.ground!=='y'&&r.ground!=='center')error('GROUND','$.ground','Use true, false, "center" (lift to the floor and center the X/Z bounds on the origin) or "y" (lift to the floor only; keep the authored X/Z origin).');
  const budget=r.budget===undefined?{}:obj(r.budget,'$.budget');keys(budget,['triangles','materials','textures','primitives','bytes','maxSize'],'$.budget');
  for(const k of ['triangles','materials','textures','primitives','bytes'])if(budget[k]!==undefined)int(budget[k],'$.budget.'+k,1,1e9);
  if(budget.maxSize!==undefined)vec(budget.maxSize,'$.budget.maxSize',.0001);
@@ -502,9 +504,11 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    }
    if(x.collider!==undefined){
      keys(x,[...common,'collider'],path);
-     const c=obj(x.collider,path+'.collider');keys(c,['box'],path+'.collider');
+     const c=obj(x.collider,path+'.collider');keys(c,['box','allowOutside'],path+'.collider');
      const size=vec(c.box,path+'.collider.box',.0001);colliders.push({id,size,world});
-     n.extras={meshmint:{kind:'collider',shape:'box',size}};return nodeId;
+     // Parts that may stick out of the colliders (coverage check); kept in the GLB so any later check sees them.
+     const allowOutside=c.allowOutside===undefined?undefined:arr(c.allowOutside,path+'.collider.allowOutside',1,256).map((v,i)=>txt(v,path+'.collider.allowOutside.'+i));
+     n.extras={meshmint:{kind:'collider',shape:'box',size,...(allowOutside?{allowOutside}:{})}};return nodeId;
    }
    if(x.parts!==undefined||x.shape==='group'){
      if(x.shape==='group')error('GROUP',path+'.shape','Omit shape on a group. Use {id, parts:[...]} with optional transforms.');
@@ -583,7 +587,25 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
  const union=(p:ReturnType<typeof partBounds>)=>bounds(p.flatMap(v=>[v.bounds.min,v.bounds.max]));
  let all=partBounds(),total=union(all);
  if(total.size.some(v=>v>100000)||[...total.min,...total.max].some(v=>!Number.isFinite(v)||Math.abs(v)>100000))error('LIMIT','$.parts','World bounds exceed ±100,000 m. Check nested scales and positions.');
- if(r.ground){shift=[-(total.min[0]+total.max[0])/2,-total.min[1],-(total.min[2]+total.max[2])/2];all=partBounds();total=union(all)}
+ // ground true and "center" lift the bounds to y=0 and center X/Z on them; "y" only lifts, keeping the authored X/Z origin.
+ // The bounds include every part, so an accessory on one side moves a centered origin: say so (GROUND_SHIFTED).
+ let groundWarning:Diagnostic|undefined;
+ if(r.ground){
+  const before=all,center=r.ground!=='y';
+  shift=[center?-(total.min[0]+total.max[0])/2:0,-total.min[1],center?-(total.min[2]+total.max[2])/2:0];all=partBounds();total=union(all);
+  const moved=Math.hypot(shift[0],shift[2]);
+  if(r.ground===true&&moved>GROUND_SHIFT_NOTICE){
+   const m=(v:number)=>+v.toFixed(3),side=(k:0|2)=>{
+    const lo=before.reduce((a,b)=>b.bounds.min[k]<a.bounds.min[k]?b:a),hi=before.reduce((a,b)=>b.bounds.max[k]>a.bounds.max[k]?b:a);
+    return (k?'Z':'X')+' runs from '+m(lo.bounds.min[k])+' ('+lo.id+') to '+m(hi.bounds.max[k])+' ('+hi.id+')';
+   };
+   const axes=([0,2] as const).filter(k=>Math.abs(shift[k])>GROUND_SHIFT_NOTICE/2);
+   groundWarning={code:'GROUND_SHIFTED',path:'$.ground',severity:'warning',
+    message:`ground: true moved the origin ${m(moved)} m in X/Z (x ${m(shift[0])}, z ${m(shift[2])}) to center the bounds of every part: ${axes.map(side).join('; ')}. `+
+     'The asset\'s origin is no longer the authored [0,0,0]: sockets, colliders, sprite origins and engine pivots follow the shifted one. '+
+     'Use "ground": "y" to lift to the floor and keep the authored X/Z origin, or "ground": "center" to keep this centering without the warning.'};
+  }
+ }
  if(r.ground)for(const id of roots)nodes[id]={...nodes[id],translation:plus(nodes[id].translation,shift)};
  const skins=prepareSkins(r.rigs,bindings,nodes,roots,meshes,shift,reserve,error,(id,tag,world)=>anchors.push({id,tag,world,sign:unitSign}));
  const clips=clipsOf(r.clips,nodes,error);
@@ -600,6 +622,8 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    const corners:V3[]=[];for(const a of [-1,1])for(const b of [-1,1])for(const c of [-1,1])corners.push(v.world(mul(v.size,[a/2,b/2,c/2])));
    return {id:v.id,size:v.size,corners,bounds:bounds(corners)};
  })};
+ if(r.ground)report.ground={mode:r.ground==='y'?'y':'center',shift:[+shift[0].toFixed(6),+shift[1].toFixed(6),+shift[2].toFixed(6)]};
+ if(groundWarning)report.diagnostics.push(groundWarning);
  const openParts=instances.filter(o=>meshes[o.mesh].surface).length;if(openParts)report.openParts=openParts;
  if(operatorReports.length){report.operators=operatorReports;report.diagnostics.push(...operatorWarnings.values());}
  const sceneLights=lights.map(l=>({...l,at:plus(l.at,shift)}));

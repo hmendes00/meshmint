@@ -343,7 +343,7 @@ export type HeroSculptReport= {
  /** Per-brush contribution to the sampled grid of the chosen level, before any decimation. */
  brushes:SculptBrushEffect[];
  /** SCULPT_NO_EFFECT for every brush that leaves the extracted surface unchanged. */
- warnings:({code:'SCULPT_NO_EFFECT';path:string;brush:string;message:string}|{code:'SCULPT_LEVEL_FALLBACK';path:string;message:string})[];
+ warnings:({code:'SCULPT_NO_EFFECT'|'SCULPT_SHALLOW';path:string;brush:string;message:string}|{code:'SCULPT_LEVEL_FALLBACK';path:string;message:string})[];
  ok:boolean; checked:string[]; unchecked:Unchecked[];
 };
 /** Compile a bounded procedural sculpt directly to a deterministic indexed, untextured glTF mesh. */
@@ -432,7 +432,75 @@ function compactCandidate(mesh:ReturnType<typeof extract>,kernel:SculptSimplifie
 }
 // Lattice offsets joined by an edge of the fixed tetrahedral split used in extract().
 const tetNeighbors:V3[]=([[1,0,0],[0,1,0],[0,0,1],[1,1,0],[0,1,1],[1,0,1],[1,1,1]] as V3[]).flatMap(([a,b,c]):V3[]=>[[a,b,c],[-a,-b,-c]]);
-export type SculptBrushEffect={id:string;affectedSamples:number;flippedSamples:number;status:'visible'|'no-effect'};
+export type SculptBrushEffect={id:string;affectedSamples:number;flippedSamples:number;status:'visible'|'no-effect';
+ /**
+  * Carve strokes only: how deep the groove is along the stroke, in meters, measured from the surface without
+  * this brush straight in along its normal. requested is what the brush asks for (exact field); achieved is the
+  * exported mesh. A coarse grid can report a carve as visible while it is far shallower than asked (SCULPT_SHALLOW).
+  */
+ depth?:{samples:number;requested:{min:number;median:number};achieved:{min:number;median:number;max:number}}};
+type F3=(x:number,y:number,z:number)=>number;
+const median=(v:number[])=>{const a=[...v].sort((x,y)=>x-y),m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;};
+/** Depth of each carve stroke along its path: requested (the exact field) against achieved (the extracted mesh). */
+function carveDepths(plan:HeroSculptPlan,s:ReturnType<typeof setup>,pts:readonly V3[],indices:readonly number[],step:number){
+ const out=new Map<number,NonNullable<SculptBrushEffect['depth']>>();
+ const tri=indices.length/3;
+ // Nearest hit of a ray with the mesh (Moller-Trumbore), or undefined.
+ const cast=(o:V3,d:V3)=>{
+  let best=Infinity;
+  for(let t=0;t<tri;t++){
+   const a=pts[indices[3*t]],b=pts[indices[3*t+1]],c=pts[indices[3*t+2]];
+   const e1=minus(b,a),e2=minus(c,a),p=cross(d,e2),det=dot(e1,p);
+   if(Math.abs(det)<1e-14)continue;
+   const q=minus(o,a),u=dot(q,p)/det;if(u<0||u>1)continue;
+   const r=cross(q,e1),v=dot(d,r)/det;if(v<0||u+v>1)continue;
+   const h=dot(e2,r)/det;if(h>0&&h<best)best=h;
+  }
+  return best<Infinity?best:undefined;
+ };
+ const grad=(f:F3,p:V3,h:number):V3=>[f(p[0]+h,p[1],p[2])-f(p[0]-h,p[1],p[2]),f(p[0],p[1]+h,p[2])-f(p[0],p[1]-h,p[2]),f(p[0],p[1],p[2]+h)-f(p[0],p[1],p[2]-h)];
+ // First t in (0,range] where f(o+t*d) changes sign from its value at t=0, refined by bisection.
+ const cross0=(f:F3,o:V3,d:V3,range:number,steps:number)=>{
+  const at=(t:number)=>f(o[0]+d[0]*t,o[1]+d[1]*t,o[2]+d[2]*t),s0=at(0)<=0;
+  let lo=0;
+  for(let i=1;i<=steps;i++){
+   const hi=range*i/steps;
+   if((at(hi)<=0)!==s0){let a=lo,b=hi;for(let k=0;k<30;k++){const m=(a+b)/2;if((at(m)<=0)!==s0)b=m;else a=m;}return (a+b)/2;}
+   lo=hi;
+  }
+  return undefined;
+ };
+ plan.brushes.forEach((b,i)=>{
+  if(b.shape!=='stroke'||b.op!=='carve')return;
+  const without:F3=(x,y,z)=>{let d=Infinity;for(let k=0;k<s.ops.length;k++)if(k!==i)d=s.ops[k](x,y,z,d);return s.reliefField?d+s.reliefField(x,y,z):d;};
+  const P=b.points,lengths=P.slice(1).map((p,k)=>Math.hypot(p[0]-P[k][0],p[1]-P[k][1],p[2]-P[k][2])),total=lengths.reduce((a,c)=>a+c,0);
+  const requested:number[]=[],achieved:number[]=[],N=16;
+  for(let j=0;j<N;j++){
+   // Sample the stroke at equal arc length, away from its rounded ends.
+   let at=total*(j+.5)/N,k=0;while(k<lengths.length-1&&at>lengths[k]){at-=lengths[k];k++;}
+   const f=lengths[k]?at/lengths[k]:0,A=P[k],B=P[k+1],r=A[3]+(B[3]-A[3])*f;
+   const c:V3=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f];
+   const g=grad(without,c,Math.max(r,step)*.05);if(Math.hypot(...g)<1e-12)continue;
+   const n0=unit(g),reach=2*r+2*step;
+   // The designed surface (without this brush) nearest the stroke, searched both ways along its normal.
+   const up=cross0(without,c,n0,reach,48),down=cross0(without,c,times(n0,-1),reach,48);
+   const t=up===undefined?(down===undefined?undefined:-down):down===undefined||up<=down?up:-down;
+   if(t===undefined)continue;
+   const s0=plus(c,times(n0,t)),gn=grad(without,s0,Math.max(r,step)*.05);if(Math.hypot(...gn)<1e-12)continue;
+   const n=unit(gn),inward=times(n,-1),eps=Math.min(r,step)*1e-3;
+   const start=plus(s0,times(inward,eps));
+   const want=s.field(...start)<=0?0:eps+(cross0(s.field,start,inward,3*r+2*step,96)??3*r+2*step);
+   const lift=r+2*step,hit=cast(plus(s0,times(n,lift)),inward);
+   if(hit===undefined)continue;
+   requested.push(want);achieved.push(Math.max(0,hit-lift));
+  }
+  if(!requested.length)return;
+  const r4=(v:number)=>Math.round(v*1e4)/1e4;
+  out.set(i,{samples:requested.length,requested:{min:r4(Math.min(...requested)),median:r4(median(requested))},
+   achieved:{min:r4(Math.min(...achieved)),median:r4(median(achieved)),max:r4(Math.max(...achieved))}});
+ });
+ return out;
+}
 /**
  * Measure what each brush contributes to the sampled grid that produced the mesh.
  * A brush is visible when removing it would flip a sample's inside/outside state
@@ -496,9 +564,20 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
  if(!mesh&&tries.every(t=>t.skipped==='work-limit'))return workLimitError(s,s.levels[s.levels.length-1]);
  if(!mesh)return err('SCULPT_BUDGET','$.levels',`No nonempty level meets ${s.maxTriangles} triangles. Tried ${tries.map(t=>t.level+':'+t.triangles+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (topology changed)':'')).join(', ')}. Add an appropriate level or adjust the sculpt.`);
  const {pts,indices,grid,step}=mesh;
- const brushes=brushEffects(s,level,mesh.samples,mesh.flips);
+ const depths=carveDepths(plan,s,mesh.pts,mesh.indices,step);
+ const brushes=brushEffects(s,level,mesh.samples,mesh.flips).map((b,i)=>depths.has(i)&&b.status==='visible'?{...b,depth:depths.get(i)}:b);
  const warnings=brushes.flatMap((b,i)=>b.status==='no-effect'?[{code:'SCULPT_NO_EFFECT' as const,path:'$.brushes.'+i,brush:b.id,
   message:`Brush ${b.id} does not change the extracted surface at level ${level} (grid spacing ${+step.toFixed(4)} m). It is buried inside other volumes, removed by a later brush or mask, or smaller than the grid; enlarge or move it, or list a finer level first.`}]:[]) as HeroSculptReport['warnings'];
+ // A visible carve can still be far shallower than asked when the grid is coarse next to its width.
+ brushes.forEach((b,i)=>{
+  const d=b.depth;if(!d||d.requested.median<=0)return;
+  const want=d.requested.median,short=d.achieved.median<.6*want||d.achieved.min<.25*want;
+  if(!short)return;
+  const finer=Math.ceil(level*step/(want/2));
+  warnings.push({code:'SCULPT_SHALLOW',path:'$.brushes.'+i,brush:b.id,
+   message:`Carve ${b.id} asks for about ${+want.toFixed(4)} m of depth but the exported surface is ${+d.achieved.min.toFixed(4)}–${+d.achieved.max.toFixed(4)} m deep along it (median ${+d.achieved.median.toFixed(4)} m) at level ${level} (grid spacing ${+step.toFixed(4)} m). `+
+    `List a finer level first (about ${finer} or more, grid spacing at most ${+(want/2).toFixed(4)} m), with maxTriangles and decimate to stay in budget, or widen the stroke.`});
+ });
  // A coarser level than the first listed is a quiet loss of detail unless it is said.
  if(level!==s.levels[0]){
   const why=tries.filter(t=>t.level!==level).map(t=>t.level+(t.skipped?' ('+t.skipped+')':t.retainedTopology===false?' (lost topology)':' ('+t.triangles+' triangles)')).join(', ');
@@ -561,6 +640,6 @@ function buildSculpt(plan:HeroSculptPlan,s:ReturnType<typeof setup>,kernel?:Scul
   roots:[0], instances:[{id:s.meshId,mesh:0,world}], report:{...source.report,bounds:box}};
  const report={name:plan.name,id:s.meshId,level,grid,positions:pts.length,triangles:indices.length/3,bounds:box,
   primitives:active.length,materials:finish?{[s.base]:indices.length/3}:materialCounts,
-  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,ok:true,checked:['triangle-budget','topology','brush-effects'],unchecked:[],warnings};
+  ...(finish?{finishMode:'tint' as const,blendedVertices:finish.blendedVertices}:{}),tries,topology:{components,boundaryEdges,nonManifoldEdges,degenerateTriangles},brushes,ok:true,checked:['triangle-budget','topology','brush-effects',...(depths.size?['carve-depth']:[])],unchecked:[],warnings};
  return {report,glb:makeGLB(compiled),preview:(view,width)=>render(compiled,view,width),scene:compiled,step};
 }

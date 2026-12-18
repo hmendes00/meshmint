@@ -6,7 +6,9 @@ import {render,type View} from './preview.js';
 import {initSolidKernel,type SolidKernel} from './solid.js';
 import {compileAsync} from './compile-async.js';
 import {minus} from './geometry.js';
-import type {Recipe,Report,V3} from './types.js';
+import type {Diagnostic,Recipe,Report,V3} from './types.js';
+import {auditColliderCoverage} from './collider-coverage.js';
+export {auditColliderCoverage,type ColliderCoverageOptions,type ColliderCoverageReport} from './collider-coverage.js';
 import {checkEngine,exportForEngine,type Engine,type EngineFile,type EngineReport} from './engine.js';
 export {ENGINES,type Engine,type EngineFile,type EngineReport,type EngineCollider,type EngineLOD} from './engine.js';
 export {applyFacePatch,diffFaces,diffFinishes} from './face-patch.js';
@@ -44,6 +46,12 @@ export type ExportOptions={
 export function build(recipe:Recipe,{strict=false,kernel,instancing,engine}:{strict?:boolean;kernel?:SolidKernel}&ExportOptions={}):Asset{
  return asset(compile(recipe,kernel),strict,instancing,engine);
 }
+/** Build warnings that --strict does not turn into errors: they report a choice the author may have meant. */
+export const ADVISORY=new Set(['GROUND_SHIFTED','COLLIDER_PARTIAL','COLLIDER_UNCOVERED','COLLIDER_BELOW_FLOOR','COLLIDER_OVERSIZED','COLLIDER_UNCHECKED']);
+function colliderDiagnostics(glb:Uint8Array):Diagnostic[]{
+ try{return auditColliderCoverage(glb).warnings.map(w=>({...w,severity:'warning' as const}));}
+ catch(e){return [{code:'COLLIDER_UNCHECKED',path:'$colliders',severity:'warning',message:'Collider coverage was not measured: '+(e instanceof Error?e.message:String(e))}];}
+}
 function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']='off',engine?:Engine):Asset{
  if(instancing!=='off'&&instancing!=='auto')throw new RecipeError([{code:'EXPORT_INSTANCING',path:'$export.instancing',message:'Use off or auto.',severity:'error'}]);
  const preset=engine===undefined?undefined:checkEngine(engine);
@@ -59,7 +67,10 @@ function asset(s:Compiled,strict:boolean,instancing:ExportOptions['instancing']=
   r.diagnostics.push({code:'BUDGET_'+key.toUpperCase(),path:'$.budget.'+key,message:`Uses ${actual}; limit is ${limit}.`+detail,severity:strict?'error':'warning'});
  }
  if(b?.maxSize)for(let i=0;i<3;i++)if(r.bounds.size[i]>b.maxSize[i]+1e-7)r.diagnostics.push({code:'BUDGET_SIZE',path:'$.budget.maxSize.'+i,message:`Uses ${r.bounds.size[i].toFixed(4)} m; limit is ${b.maxSize[i]} m.`,severity:strict?'error':'warning'});
- if(strict&&r.diagnostics.length)throw new RecipeError(r.diagnostics);
+ // Collider coverage, read back from the exported GLB like any later check would. Built once per GLB.
+ if(r.colliders.length&&!r.diagnostics.some(d=>d.code.startsWith('COLLIDER_')))r.diagnostics.push(...colliderDiagnostics(glb));
+ // Judgement calls (an origin the author may want, an accessory allowed to stick out) stay warnings under strict.
+ if(strict&&r.diagnostics.some(d=>!ADVISORY.has(d.code)))throw new RecipeError([...r.diagnostics.filter(d=>!ADVISORY.has(d.code)),...r.diagnostics.filter(d=>ADVISORY.has(d.code))]);
  const find=(name:string)=>s.clips.find(c=>c.name===name)??(()=>{throw new RecipeError([{code:'ANIMATION_CLIP',path:'$.clips',message:'Unknown clip '+name+'. Use: '+r.animations.map(c=>c.name).join(', ')+'.',severity:'error'}])})();
  const pose=(clip:string,seconds:number)=>{const p=posed(s,find(clip),seconds);return {...p,report:{...p.report,name:p.report.name+' / '+clip+' @ '+seconds+'s'}}};
  return {glb,report:r,...(forEngine?{engine:{report:forEngine.report('model.glb'),files:forEngine.files}}:{}),preview:(view,width)=>render(s,view,width),

@@ -115,7 +115,9 @@ export type Mirror = {axis:'x'|'y'|'z'; at?:number};
 export type Group = Transform & { id:string; parts:readonly NodeRecipe[]; mirror?:Mirror; /** Local rotation/scale anchor relative to the authored origin. */ pivot?: V3 };
 export type Use = Transform & { id:string; use:string; repeat?: { count:number; step:V3 } };
 export type Socket = Transform & { id:string; socket:string };
-export type Collider = Transform & { id:string; collider:{ box:V3 } };
+export type Collider = Transform & { id:string; collider:{ box:V3;
+  /** Part or group ids ("name*" for a prefix) that may stick out of the colliders without a COLLIDER_PARTIAL warning. */
+  allowOutside?:string[] } };
 /** One part or one component use, placed by an operator. The operator sets its id and transform. */
 type DistributiveOmit<T,K extends PropertyKey>=T extends unknown?Omit<T,K>:never;
 export type OperatorItem = DistributiveOmit<Part,'id'|'at'|'rotate'|'scale'|'skin'> | {use:string};
@@ -197,7 +199,11 @@ export type Recipe = {
   lights?:readonly PointLightRecipe[];
   rigs?:Readonly<Record<string,RigRecipe>>;
   /** Shift exported roots so the center of the footprint sits at [0,0,0]. */
-  ground?:boolean;
+  /**
+   * Place the asset on the floor. true or "center": lift the bounds to y=0 and center X/Z on them
+   * (true warns GROUND_SHIFTED when that moves the origin more than 1 cm). "y": lift only, keeping the authored X/Z origin.
+   */
+  ground?:boolean|'center'|'y';
   budget?:Budget;
   /** Named numeric parameters for reviseAsset. Validated against the parts they write; never read for geometry. */
   knobs?:Knobs;
@@ -213,6 +219,8 @@ export type Report = {
   /** Present when the GLB was exported with instancing:'auto'. */
   instancing?:{groups:number;instancedNodes:number;drawCallsSaved:number};
   parts:{id:string; triangles:number; bounds:Bounds; topology?:FaceTopology}[]; diagnostics:Diagnostic[];
+  /** Present when the recipe sets ground: the mode applied and the translation added to every root, in meters. */
+  ground?:{mode:'center'|'y';shift:V3};
   /** Part instances built with surface "open". Absent when every part is closed. */
   openParts?:number;
   sockets:SocketFrame[]; colliders:ColliderFrame[];

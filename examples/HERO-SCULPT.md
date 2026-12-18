@@ -95,6 +95,16 @@ and in an independent engine import before shipping.
   from the CLI). Enlarge or move the brush, or list a finer level first.
   A brush with only a handful of `affectedSamples` is barely visible;
   inspect it in a render before relying on it.
+- **Check a carve's depth, not just that it shows:** a carve stroke also
+  reports `depth`, measured at 16 points along the stroke from the surface
+  without that brush, straight in along its normal: `requested` (`min`,
+  `median`, from the exact field) and `achieved` (`min`, `median`, `max`, on
+  the exported mesh), in meters. At a coarse grid a 1.8 cm groove can be
+  `visible` yet 0 to 2.6 cm deep along its length. When the achieved median
+  is under 60% of the requested median, or its minimum under 25%, the report
+  warns `SCULPT_SHALLOW` and names a finer level (grid spacing at most half
+  the requested depth); pair it with `maxTriangles` and `decimate` to stay
+  in budget, or widen the stroke.
 - **Keep a fine carve under a lower triangle cap:** add
   `"decimate":{"maxError":0.006}` and try a higher `levels` grid first.
   This uses the bundled WebAssembly mesh reducer after extraction. The

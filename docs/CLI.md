@@ -28,6 +28,7 @@ Usage: meshmint --version
        meshmint route-check <route.json> [--strict]
        meshmint route-clearance <asset.glb> <route.json>
        meshmint mesh-clearance <asset.glb> <zones.json>
+       meshmint collider-coverage <asset.glb> [options.json]
        meshmint asset-fit <asset.glb> <fit.json> <new-output-directory>
        meshmint kit-check <manifest.json>
        meshmint kit-release <manifest.json> <new-output-directory>
@@ -119,15 +120,33 @@ pixel. See [sprites in every direction](../examples/SPRITE-DIRECTIONS.md).
 `--engine godot|unity|unreal|three` on a build or on `lod` names colliders for
 that engine's importer. On `lod` it also writes `model.glb` with every level
 and its switch distances (Godot also gets `model.glb.import` and
-`meshmint_import.gd` next to it; Unreal gets per-level files only). Give each
+`meshmint_import.gd` next to it; Unreal gets per-level files only). With
+`--engine`, the `lod` output directory holds only what the engine imports;
+the per-level review GLBs, SVGs and `lod-report.json` go to `review/`
+(Godot skips it through `review/.gdignore`). Give each
 LOD level a `distance` in meters to choose where it switches. The report's
 `engine` field says what the engine will build, and `unchecked` names what
 only the engine can confirm. Without `--engine`, output is unchanged. See
 [engine export](../examples/ENGINES.md).
 
+## Collider coverage
+
+A build whose recipe declares colliders checks them against the exported GLB
+and warns (it never fails, also with `--strict`): `COLLIDER_PARTIAL` names
+each part that is partly inside a collider but sticks out of every collider
+by more than 5 mm, with the distance and side; `COLLIDER_UNCOVERED` lists
+parts no collider reaches; `COLLIDER_BELOW_FLOOR` and `COLLIDER_OVERSIZED`
+flag a collider under the asset's lowest point or more than 10% past its
+body. List parts that may stick out in the collider's `allowOutside`.
+`node cli.mjs collider-coverage asset.glb [options.json]` runs the same check
+on any GLB (MeshMint markers, Godot `-col`/`-colonly`/`-convcolonly` or
+Unreal `UBX_`/`UCX_` meshes); options are
+`{"tolerance":0.005,"allow":["tap","rope-*"],"oversize":0.1}`, and it exits 1
+when anything is reported. See [engine export](../examples/ENGINES.md).
+
 ## Reading results
 
-Checks and builders that report through the shared envelope (`mesh-clearance`,
+Checks and builders that report through the shared envelope (`mesh-clearance`, `collider-coverage`,
 `route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
 `sculpt-texture`, `lod`, `batch`, `retarget`, `bake`, `preview`, `revise`) add four fields to their report:
 

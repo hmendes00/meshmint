@@ -561,13 +561,35 @@ export function packDirections(plan,rendered){
  return {png:encodePng({width:SW,height:SH,rgba}),...(ids?{maskPng:encodePng({width:SW,height:SH,rgba:ids})}:{}),frames,seams,uniqueFrames:unique.map(u=>u.size)};
 }
 export const DIRECTIONS_IMAGE='sheet.png',DIRECTIONS_MASKS='sheet-masks.png';
+/**
+ * Where the asset stands compared with the sprite origin (the world point drawn at the pivot pixel).
+ * The ground footprint is the X/Z extent of the vertices within the lowest 5% of the height (at least 2 cm).
+ * Conservative: warns only when the origin is more than a quarter of the asset's width (at least 5 cm) from
+ * the footprint center, or more than a quarter of its height (at least 5 cm) from its lowest point.
+ */
+export async function spriteOriginWarnings(bytes,origin){
+ let scene;
+ try{const {readRasterScene}=await import('../dist/raster.js');scene=readRasterScene(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength));}catch{return [];}
+ const b=scene.bounds,floor=b.min[1],band=floor+Math.max(.02,.05*b.size[1]),lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
+ for(const p of scene.prims)for(let i=0;i<p.pos.length;i+=3)if(p.pos[i+1]<=band){
+  lo[0]=Math.min(lo[0],p.pos[i]);hi[0]=Math.max(hi[0],p.pos[i]);lo[1]=Math.min(lo[1],p.pos[i+2]);hi[1]=Math.max(hi[1],p.pos[i+2]);
+ }
+ if(!(lo[0]<=hi[0]))return [];
+ const m=v=>+v.toFixed(3),cx=(lo[0]+hi[0])/2,cz=(lo[1]+hi[1])/2,off=Math.hypot(origin[0]-cx,origin[2]-cz),width=Math.max(b.size[0],b.size[2]),warnings=[];
+ if(off>Math.max(.05,width/4))warnings.push({code:'SPRITE_ORIGIN_OFFSET',path:'$sprites.origin',
+  message:`The asset's ground footprint is centered at x ${m(cx)}, z ${m(cz)} (it spans x ${m(lo[0])}..${m(hi[0])}, z ${m(lo[1])}..${m(hi[1])}), ${m(off)} m from origin [${origin.map(m).join(', ')}], which is drawn at the pivot pixel. `+
+   'Game code that places this sprite by its pivot will put the asset off its spot. Set origin to where the asset stands, or check how the model was grounded (a recipe\'s "ground": true recenters X/Z on all parts; see GROUND_SHIFTED).'});
+ if(Math.abs(origin[1]-floor)>Math.max(.05,b.size[1]/4))warnings.push({code:'SPRITE_ORIGIN_OFFSET',path:'$sprites.origin.1',
+  message:`Origin y ${m(origin[1])} is ${m(Math.abs(origin[1]-floor))} m ${origin[1]>floor?'above':'below'} the asset's lowest point (y ${m(floor)}), so the pivot pixel is not where it touches the ground. Set origin y to ${m(floor)} unless the asset floats or hangs on purpose.`});
+ return warnings;
+}
 async function directionsSheet(bytes,plan,out){
  const stage=await mkdtemp(join(tmpdir(),'meshmint-sprite-'));
  try{
   let render;
   if(plan.renderer==='cpu')render=await renderDirectionsCpu(plan,bytes);
   else{const snapshot=join(stage,'source.glb');await writeFile(snapshot,bytes);render=await renderDirectionsChromium(plan,snapshot,stage);}
-  const packed=packDirections(plan,render.rendered);
+  const packed=packDirections(plan,render.rendered),warnings=[...render.warnings,...await spriteOriginWarnings(bytes,plan.origin)];
   const manifest={format:DIRECTIONS_FORMAT,image:DIRECTIONS_IMAGE,sheetSize:plan.layout.sheetSize,sourceSHA256:hash(bytes),
    renderer:render.renderer==='chromium'?{name:'chromium',detail:'Three.js WebGL2 in headless Chromium (MESHMINT_CHROME)'}:{name:'meshmint-cpu',detail:'MeshMint CPU rasterizer, 2x2 supersampled'+(plan.lighting==='pbr'?'; pbr is approximated as Lambert key light plus ambient':'')},
    frameSize:[plan.width,plan.height],pixelsPerMeter:plan.pixelsPerMeter,pivot:plan.pivot,origin:plan.origin,
@@ -583,7 +605,7 @@ async function directionsSheet(bytes,plan,out){
      frames:c.frames.length,events:c.events,uniqueFrames:packed.uniqueFrames[i]}])),
    ...(packed.seams.length?{seams:packed.seams}:{}),
    frames:packed.frames,bytes:packed.png.length,sha256:hash(packed.png),
-   ...(render.warnings.length?{warnings:render.warnings.map(({code,path,message})=>({code,path,message}))}:{})};
+   ...(warnings.length?{warnings:warnings.map(({code,path,message})=>({code,path,message}))}:{})};
   await mkdir(out);
   await writeFile(join(out,DIRECTIONS_IMAGE),packed.png,{flag:'wx'});
   if(packed.maskPng)await writeFile(join(out,DIRECTIONS_MASKS),packed.maskPng,{flag:'wx'});
