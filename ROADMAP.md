@@ -536,6 +536,38 @@ What it showed:
   `ground: true` footgun regardless: report the shift, or keep the authored
   origin.
 
+**Deciding tests (0.93.0, one run each).** 0.93.0 added warnings for every
+silent trap above (GROUND_SHIFTED, COLLIDER_PARTIAL, SCULPT_SHALLOW,
+SPRITE_ORIGIN_OFFSET) and a clean `lod --engine` folder. Then: (a) the same
+9 tasks on Claude Code's cheapest model, and (b) a new 5-round
+`revision-chain` task (build an 8-prop kit, restyle it, cut budgets 30%, add
+damaged variants, a late change that must reach the variants), on the default
+and the cheapest model. Audits clean.
+
+| Run | MeshMint CLI | No MeshMint |
+|---|---|---|
+| 9 tasks, cheapest model | 9/9, 0 silent, $0.31, 16 min | 9/9, 0 silent, $0.62, 27 min |
+| revision-chain, default model | pass, $0.71, 2 min | **silent fail** (round 3: 126 triangles, budget 125), $0.86, 3 min |
+| revision-chain, cheapest model | pass, $0.14, 5 min | pass, $0.06, 4 min |
+
+What it showed:
+- **MeshMint's edge is real but modest: cost and reliability, not
+  capability.** Both paths solve the tasks. With the cheapest model MeshMint
+  halved cost and took 40% less time on the 9 tasks. Across all 0.93.0 runs
+  MeshMint had no silent failures; the no-MeshMint agent had one (a budget
+  missed by one triangle and reported done), which MeshMint's budget check
+  would have caught. One run each is noisy.
+- **The agents used the new warnings' remedies unprompted** (`ground: "y"`,
+  collider `allowOutside`). The two earlier silent fails did not recur.
+- **Harness bug found:** graders compile recipes with the repository's
+  `dist/`, not the SDK under test, so a stale `dist/` failed two passing
+  runs until rebuilt. Fix: grade with the SDK recorded in `bench-run.json`.
+- **Direction:** lead with what a strong agent can't get from plain
+  scripts: checks that catch silent wrongness on any GLB (collider coverage,
+  budgets, grounding, LOD silhouettes, sprite registration, engine import),
+  plus a cheaper path for cheaper models. Generation stays, as the fast
+  path, not the pitch.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible
