@@ -28,7 +28,8 @@ const CONTRACTS={cli:`
 ## How to work
 
 - Use the \`meshmint\` MCP tools for every MeshMint step: \`docs\`, \`inspect\`,
-  \`build\`, \`preview\`, \`patch\`, \`lod\` and \`check\`. The server is
+  \`build\`, \`build_set\`, \`preview\`, \`patch\`, \`lod\`, \`check\` and
+  \`revise\`. The server is
   configured in \`.mcp.json\` (\`node {{SDK}}/cli.mjs mcp\`, rooted at this
   directory). Start with the \`docs\` tool; do not run the CLI.
 - Work only inside this directory. Tool paths are relative to it.
