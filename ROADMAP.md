@@ -568,6 +568,31 @@ What it showed:
   plus a cheaper path for cheaper models. Generation stays, as the fast
   path, not the pitch.
 
+**Does the checker help agents that don't use MeshMint? (0.94.0, 3 repeats.)**
+Five tasks start from broken exports (cm-scale prop, bad LOD chain, short
+misnamed Godot collider, a surgical edit in a 40-node GLB, bad skin
+weights). `--via none` = plain scripts; `--via audit` = the same plus
+`meshmint audit|audit-diff|audit-sprites`. Graders never call the checker.
+Every checker-arm run did call it. Transcript audit clean.
+
+| Model | No checker | With checker |
+|---|---|---|
+| default | 15/15, $7.14 | 15/15, $6.06 |
+| cheapest | 13/15, 2 silent fails | 11/15, 4 silent fails |
+
+What it showed:
+- **A checker with blind spots creates false confidence.** The cheap model
+  failed lod-chain 3/3 with the checker (LOD dropped the jug handle; the
+  checker's silhouette score 0.92 passed it), 1/3 without. It ran the audit,
+  got a clean report and stopped. All failures on both arms were silent.
+- **For the default model it saves money, not mistakes:** lod-chain cost
+  $0.68 vs $1.33 a run (one audit replaced hand-written checks); the other
+  tasks cost about $0.07 more.
+- **Next:** close the gaps the tasks exposed (corner pivot, flipped
+  normals, a lost part hidden by a good overall silhouette, Godot-drawn
+  `_colonly` names, unweighted vertices bound to the root), make every
+  report say what it did not verify, then rerun the cheap-model half.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible
