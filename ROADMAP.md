@@ -596,6 +596,29 @@ What it showed:
   `_colonly` names, unweighted vertices bound to the root), make every
   report say what it did not verify, then rerun the cheap-model half.
 
+**After closing the blind spots (0.95.0, cheapest model, 3 repeats).**
+0.95.0 added LOD_PART_LOST, PIVOT_AT_EDGE, NORMALS_FLIPPED,
+SKIN_ROOT_BOUND and look-alike engine names, and every report now ends with
+what it did not verify.
+
+| No checker | With checker |
+|---|---|
+| 13/15, 2 silent fails, $0.69 | 13/15, 2 silent fails, $0.35 |
+
+- **The false-confidence penalty is gone; the checker is now a tie on
+  correctness and halves cost** for the cheap model (and was ~15% cheaper
+  for the default model). Across both models it never made results better.
+- **The remaining failures are task-specific.** Both arms' failures are
+  lod-chain LOD2 keeping only 4–38% of the handle. The task asks for the
+  handle at every level; the checker judges LOD2 at its switch-in size, where
+  the handle is under 2% of the outline, so it reports an *info* note while
+  the summary line says "No problems found". Notes the agent never sees do
+  not help. Next: list info-level findings in the summary line, and let a
+  caller pin parts that must survive (`--keep Handle`).
+- **What the checker is, on this evidence:** a cost saver and a safety net
+  for the mistakes it covers, not a substitute for checking a task's own
+  requirements. That is how it should be sold.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible
