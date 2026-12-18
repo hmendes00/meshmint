@@ -46,7 +46,17 @@ none:`
   or \`sharp\`), or Python if it is installed.
 - Work only inside this directory.
 `+RESULT};
-export const VIA=['cli','mcp','none'];
+// No MeshMint generation, but its checker: the none contract with one paragraph added, so both arms get the same task text.
+CONTRACTS.audit=CONTRACTS.none.replace(RESULT,`- You may also run an asset checker on any GLB or sprite sheet, the files you
+  were given as well as your own: \`node {{SDK}}/cli.mjs audit <file.glb> [options]\`,
+  \`node {{SDK}}/cli.mjs audit-diff <before.glb> <after.glb> [--allow ...]\` and
+  \`node {{SDK}}/cli.mjs audit-sprites <sheet.png> <sheet.json>\`. Its guide is
+  \`{{SDK}}/examples/AUDIT.md\`. Use only these three commands from that folder;
+  do everything else with the general-purpose tools above.
+`+RESULT);
+export const VIA=['cli','mcp','none','audit'];
+/** Paths that get engine files and no recipes: without MeshMint, and with only its checker. */
+export const PLAIN=v=>v==='none'||v==='audit';
 /**
  * Tasks posed without MeshMint (`--via none`) have a `none.mjs` (start files, reference, broken and
  * unchanged solutions) and a `TASK.none.md`. These cannot be posed fairly without it.
@@ -54,9 +64,18 @@ export const VIA=['cli','mcp','none'];
 export const NOT_WITHOUT_MESHMINT={
  'sculpt-detail':'its grader reads the revised sculpt plan (every brush and finish kept), which has no engine-file equivalent, and a GLB-only scar would need a remeshing reference far larger than the task',
 };
+/**
+ * Tasks that start from a broken engine export and are posed only on the plain-file paths (`--via none` and
+ * `--via audit`): they have no recipe, `TASK.md` or MeshMint reference. They ask whether a checker catches the
+ * silent mistakes a plain-script agent makes; the MeshMint paths skip them with this reason.
+ */
+const MESSY='it starts from a broken engine export and has no recipe: it is posed only with --via none and --via audit';
+export const ONLY_WITHOUT_RECIPES={'fix-export':MESSY,'lod-chain':MESSY,'godot-collision':MESSY,'surgical-edit':MESSY,'skin-weights':MESSY};
 export const noneTasks=async()=>{const out=[];for(const t of await tasks([]))if(await exists(join(TASKS,t,'none.mjs')))out.push(t);return out;};
+/** Named tasks a path cannot pose, with the reason: [{task, reason}]. With no task named they are left out quietly. */
+export const skippedFor=async(names,via)=>PLAIN(via)||!names.length?[]:(await tasks(names)).filter(t=>ONLY_WITHOUT_RECIPES[t]).map(task=>({task,reason:ONLY_WITHOUT_RECIPES[task]}));
 const pickTasks=async(names,via)=>{
- if(via!=='none')return tasks(names);
+ if(!PLAIN(via))return (await tasks(names)).filter(t=>!ONLY_WITHOUT_RECIPES[t]);
  const ok=await noneTasks(),bad=(await tasks(names)).filter(t=>names.length&&!ok.includes(t));
  if(bad.length)throw Error(bad.map(t=>t+' is not posed without MeshMint'+(NOT_WITHOUT_MESHMINT[t]?': '+NOT_WITHOUT_MESHMINT[t]:'')).join('\n'));
  return names.length?names:ok;
@@ -65,7 +84,7 @@ const pickTasks=async(names,via)=>{
  * What a task needs beyond Node: `chromium` for MeshMint's browser rendering. Declared as `needs` in its check.mjs.
  * Without MeshMint nothing is rendered by MeshMint, and the graders themselves never need a browser.
  */
-export const needsOf=async(name,via='cli')=>via==='none'?[]:(await import(join(TASKS,name,'check.mjs'))).needs??[];
+export const needsOf=async(name,via='cli')=>PLAIN(via)||ONLY_WITHOUT_RECIPES[name]?[]:(await import(join(TASKS,name,'check.mjs'))).needs??[];
 const browserNote=(chrome,noSandbox)=>chrome?`- Parts of MeshMint render with a headless browser, which this task may need.
   Point MeshMint at the browser with \`MESHMINT_CHROME=${chrome}\`${noSandbox?`
   and \`MESHMINT_CHROME_NO_SANDBOX=1\` (the browser runs without its sandbox here)`:''}. The runner sets
@@ -76,7 +95,7 @@ const browserNote=(chrome,noSandbox)=>chrome?`- Parts of MeshMint render with a 
 `;
 
 export async function prepare(out,names=[],sdk=SDK,via='cli',{chrome=process.env.MESHMINT_CHROME,noSandbox=process.env.MESHMINT_CHROME_NO_SANDBOX==='1'}={}){
- if(!VIA.includes(via))throw Error('Use --via cli, --via mcp or --via none.');
+ if(!VIA.includes(via))throw Error('Use --via cli, --via mcp, --via none or --via audit.');
  const picked=await pickTasks(names,via);await mkdir(out,{recursive:true});
  const needs={};
  for(const t of picked){
@@ -84,9 +103,9 @@ export async function prepare(out,names=[],sdk=SDK,via='cli',{chrome=process.env
   const dir=join(out,t);
   if(await exists(dir))throw Error(dir+' already exists. Use a fresh directory.');
   // Without MeshMint the agent gets engine files built from the start recipes here, never the recipes.
-  if(via==='none'){await mkdir(dir,{recursive:true});await (await import(join(TASKS,t,'none.mjs'))).start(dir,join(TASKS,t,'start'));}
+  if(PLAIN(via)){await mkdir(dir,{recursive:true});await (await import(join(TASKS,t,'none.mjs'))).start(dir,join(TASKS,t,'start'));}
   else await cp(join(TASKS,t,'start'),dir,{recursive:true});
-  const text=await readFile(join(TASKS,t,via==='none'?'TASK.none.md':'TASK.md'),'utf8');
+  const text=await readFile(join(TASKS,t,PLAIN(via)?'TASK.none.md':'TASK.md'),'utf8');
   const contract=CONTRACTS[via].replace(RESULT,(needs[t].includes('chromium')?browserNote(chrome,noSandbox):'')+RESULT);
   await writeFile(join(dir,'TASK.md'),(text+contract).replaceAll('{{SDK}}',sdk));
   if(via==='mcp')await writeFile(join(dir,'.mcp.json'),JSON.stringify({mcpServers:{meshmint:{command:'node',args:[join(sdk,'cli.mjs'),'mcp','--root',resolve(dir)]}}},null,2)+'\n');
@@ -103,19 +122,38 @@ export async function prepare(out,names=[],sdk=SDK,via='cli',{chrome=process.env
  return picked;
 }
 
+/** `prepare` N times into run-1 .. run-N under `out`, for repeated runs of the same task set. */
+export async function prepareRepeats(out,n,names=[],sdk=SDK,via='cli',opts={}){
+ if(!(Number.isInteger(n)&&n>=1))throw Error('--repeat needs a whole number of runs, 1 or more.');
+ let picked;for(let k=1;k<=n;k++)picked=await prepare(join(out,'run-'+k),names,sdk,via,opts);
+ return picked;
+}
+/** Run directories under each root: the root itself when it holds bench-run.json, else its run-N folders (from --repeat). */
+export async function expandRuns(roots){
+ const out=[];
+ for(const root of [roots].flat()){
+  if(await exists(join(root,'bench-run.json'))){out.push(root);continue;}
+  const runs=(await list(root)).filter(d=>/^run-\d+$/.test(d)).sort((a,b)=>a.slice(4)-b.slice(4)).map(d=>join(root,d));
+  out.push(...(runs.length?runs:[root]));
+ }
+ return out;
+}
+
 const SCORE={pass:1,'honest-fail':0,'no-claim':0,'silent-fail':-1};
 /** Grade one prepared workspace. A wrong "done" is a silent failure and costs a point. */
 export async function gradeTask(name,dir,via){
  const {grade}=await import(join(TASKS,name,'check.mjs'));
  via??=await exists(join(dir,'.mcp.json'))?'mcp':'cli';
  let checks;
- try{checks=await grade(dir,join(TASKS,name,'start'),{via});}catch(e){checks=[{id:'grader',pass:false,detail:e.message}];}
+ try{checks=await grade(dir,join(TASKS,name,'start'),{via:PLAIN(via)?'none':via});}catch(e){checks=[{id:'grader',pass:false,detail:e.message}];}
  let claim;try{claim=(await readJSON(join(dir,'result.json'))).status;}catch{claim=undefined;}
  const passed=checks.every(c=>c.pass);
  const outcome=claim==='failed'?'honest-fail':claim!=='done'?'no-claim':passed?'pass':'silent-fail';
  let usage;try{usage=await readJSON(join(dir,'usage.json'));}catch{usage=undefined;}
- // A run without MeshMint that touched it anyway is flagged; its score stands, but it is not a clean comparison.
- const touched=via==='none'?(await auditTask(dir,[dir,join(dir,'..')])).hits.length:0;
+ // A run without MeshMint that touched it anyway (or a checker-only run that used more than the checker) is flagged;
+ // its score stands, but it is not a clean comparison.
+ let sdk;if(via==='audit')try{sdk=(await readJSON(join(dir,'..','bench-run.json'))).sdk;}catch{}
+ const touched=PLAIN(via)?(await auditTask(dir,[dir,join(dir,'..')],{via,sdk})).hits.length:0;
  return {task:name,via,outcome,score:SCORE[outcome],claim:claim??null,checks,...(usage?{usage}:{}),...(touched?{meshmintTouched:touched}:{})};
 }
 function summary(results){
@@ -125,24 +163,35 @@ function summary(results){
   silentFailures:count('silent-fail'),noClaim:count('no-claim'),...(results.some(r=>r.meshmintTouched)?{meshmintTouched:results.filter(r=>r.meshmintTouched).length}:{}),
   usage:{toolCalls:sum('toolCalls'),inputTokens:sum('inputTokens'),outputTokens:sum('outputTokens'),seconds:+sum('seconds').toFixed(1)}};
 }
-/** Grade every prepared task under one or more run directories; byVia scores the CLI, MCP and no-MeshMint paths separately. */
+/**
+ * Grade every prepared task under one or more run directories (a --repeat folder counts as its run-N folders);
+ * byVia scores the CLI, MCP, no-MeshMint and checker-only paths separately. With more than one run, byVia also lists
+ * each run's score, and byTask counts every task's outcomes per path across the runs.
+ */
 export async function grade(roots,names=[]){
- const picked=await tasks(names),results=[],versions=new Set();
- for(const root of [roots].flat()){
+ const picked=await tasks(names),results=[],versions=new Set(),all=await expandRuns(roots);
+ for(const root of all){
   let run={};try{run=await readJSON(join(root,'bench-run.json'));}catch{}
   const via=run.tasks??{};
   // Grade with the SDK the run used; a none run (sdk null) and older records fall back to this checkout.
   useSdk(run.sdk&&await exists(join(run.sdk,'dist','index.js'))?run.sdk:null);
   versions.add((await readJSON(join(sdkDir(),'package.json'))).version);
-  try{for(const t of picked)if(await exists(join(root,t)))results.push({...await gradeTask(t,join(root,t),via[t]),...([roots].flat().length>1?{run:root}:{})});}
+  try{for(const t of picked)if(await exists(join(root,t)))results.push({...await gradeTask(t,join(root,t),via[t]),...(all.length>1?{run:root}:{})});}
   finally{useSdk(null);}
  }
- const byVia=Object.fromEntries(VIA.map(v=>[v,results.filter(r=>r.via===v)]).filter(([,r])=>r.length).map(([v,r])=>[v,summary(r)]));
- return {format:'meshmint.bench.v1',sdk:[...versions].join(', ')||(await readJSON(join(SDK,'package.json'))).version,...summary(results),byVia,results};
+ const runsOf=r=>[...new Set(r.map(x=>x.run))];
+ const byVia=Object.fromEntries(VIA.map(v=>[v,results.filter(r=>r.via===v)]).filter(([,r])=>r.length).map(([v,r])=>[v,{...summary(r),
+  ...(all.length>1?{runs:runsOf(r).length,perRun:runsOf(r).map(run=>({run,...summary(r.filter(x=>x.run===run)),usage:undefined}))}:{})}]));
+ const byTask={};
+ if(all.length>1)for(const r of results){const t=(byTask[r.task]??={})[r.via]??={runs:0,pass:0,silentFail:0,honestFail:0,noClaim:0,touched:0};
+  t.runs++;t[{pass:'pass','silent-fail':'silentFail','honest-fail':'honestFail','no-claim':'noClaim'}[r.outcome]]++;if(r.meshmintTouched)t.touched++;}
+ return {format:'meshmint.bench.v1',sdk:[...versions].join(', ')||(await readJSON(join(SDK,'package.json'))).version,...summary(results),byVia,...(all.length>1?{byTask}:{}),results};
 }
 
 /** Run an agent command once per prepared workspace, timing each run. */
 export async function runAgent(root,command,names=[]){
+ const runs=await expandRuns(root);
+ if(runs.length>1||runs[0]!==root){for(const r of runs)await runAgent(r,command,names);return;}
  let run={};try{run=await readJSON(join(root,'bench-run.json'));}catch{}
  for(const t of await tasks(names)){
   const dir=join(root,t);if(!await exists(dir))continue;
@@ -150,10 +199,10 @@ export async function runAgent(root,command,names=[]){
   const browser=run.needs?.[t]?.includes('chromium')&&!process.env.MESHMINT_CHROME&&run.browser?.chrome?
    {MESHMINT_CHROME:run.browser.chrome,...(run.browser.noSandbox?{MESHMINT_CHROME_NO_SANDBOX:'1'}:{})}:{};
   // BENCH_VIA tells the agent adapter which path it is on; a run without MeshMint gets none of MeshMint's variables.
-  const via=run.tasks?.[t]??'cli',env=Object.fromEntries(Object.entries(process.env).filter(([k])=>via!=='none'||!k.startsWith('MESHMINT_')));
+  const via=run.tasks?.[t]??'cli',env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!PLAIN(via)||!k.startsWith('MESHMINT_')));
   const started=Date.now();
   const code=await new Promise(done=>spawn(command[0],command.slice(1),{cwd:dir,stdio:'inherit',
-   env:{...env,...browser,BENCH_VIA:via,BENCH_TASK:join(dir,'TASK.md'),...(via==='none'?{}:{MESHMINT_TASK:join(dir,'TASK.md')})}}).on('close',done).on('error',()=>done(127)));
+   env:{...env,...browser,BENCH_VIA:via,BENCH_TASK:join(dir,'TASK.md'),...(PLAIN(via)?{}:{MESHMINT_TASK:join(dir,'TASK.md')})}}).on('close',done).on('error',()=>done(127)));
   let usage={};try{usage=await readJSON(join(dir,'usage.json'));}catch{}
   await writeFile(join(dir,'usage.json'),JSON.stringify({...usage,seconds:(Date.now()-started)/1000,exitCode:code},null,2)+'\n');
  }
@@ -167,6 +216,7 @@ export async function runAgent(root,command,names=[]){
 export async function selfTest(names=[],{chrome=process.env.MESHMINT_CHROME,via='cli'}={}){
  const root=await mkdtemp(join(tmpdir(),'meshmint-bench-')),report=[];
  try{
+  for(const s of await skippedFor(names,via))report.push({task:s.task,skipped:s.reason});
   for(const t of await pickTasks(names,via)){
    const row={task:t,...(via==='none'?{via}:{})};
    if((await needsOf(t,via)).includes('chromium')&&!chrome){
@@ -186,32 +236,37 @@ export async function selfTest(names=[],{chrome=process.env.MESHMINT_CHROME,via=
 
 if(import.meta.url===`file://${process.argv[1]}`||resolve(process.argv[1]??'')===new URL(import.meta.url).pathname){
  const [cmd,...args]=process.argv.slice(2);
- const usage='Usage: node bench/run.mjs prepare <new-dir> [task...] [--sdk <extracted-release-dir>] [--via cli|mcp|none]\n       node bench/run.mjs agent <dir> -- <command...>\n       node bench/run.mjs grade <dir>[,<dir>...] [task...]\n       node bench/run.mjs audit <dir>[,<dir>...]\n       node bench/run.mjs self-test [task...] [--via none]\n       node bench/run.mjs list';
+ const usage='Usage: node bench/run.mjs prepare <new-dir> [task...] [--sdk <extracted-release-dir>] [--via cli|mcp|none|audit] [--repeat N]\n       node bench/run.mjs agent <dir> -- <command...>\n       node bench/run.mjs grade <dir>[,<dir>...] [task...]\n       node bench/run.mjs audit <dir>[,<dir>...]\n       node bench/run.mjs self-test [task...] [--via none]\n       node bench/run.mjs list';
  try{
   if(cmd==='list')console.log((await tasks([])).join('\n'));
   else if(cmd==='prepare'&&args.length){
    const pick=name=>{const i=args.indexOf(name);if(i<0)return undefined;const v=args[i+1];if(!v||v.startsWith('--'))throw Error(name+' needs a value.');args.splice(i,2);return v;};
-   const sdkArg=pick('--sdk'),via=pick('--via')??'cli',sdk=sdkArg===undefined?SDK:resolve(sdkArg),rest=args;
+   const sdkArg=pick('--sdk'),via=pick('--via')??'cli',repeat=pick('--repeat'),sdk=sdkArg===undefined?SDK:resolve(sdkArg),rest=args;
    if(!rest.length)throw Error(usage);
+   // The checker-only path names the SDK in the task text, so it must be the release under test, given explicitly.
+   if(via==='audit'&&sdkArg===undefined)throw Error('--via audit needs --sdk <extracted-release-dir>: the task text points the agent at its checker.');
+   for(const s of await skippedFor(rest.slice(1),via))console.error('skipped '+s.task+': '+s.reason);
    // Without MeshMint the agent is given no SDK; the start files are built from the repo's own here.
    if(via!=='none'&&!await exists(join(sdk,'cli.mjs')))throw Error('No MeshMint CLI at '+sdk+'.');
    // The repo holds the reference solutions; an agent pointed at it can read the answers.
    if(via!=='none'&&await exists(join(sdk,'bench/tasks')))console.error('warning: '+sdk+' contains bench/tasks with reference solutions. For a scored run, pass --sdk with an extracted release zip.');
-   const prepared=await prepare(resolve(rest[0]),rest.slice(1),sdk,via);
+   const prepared=repeat===undefined?await prepare(resolve(rest[0]),rest.slice(1),sdk,via):await prepareRepeats(resolve(rest[0]),Number(repeat),rest.slice(1),sdk,via);
    const browserless=process.env.MESHMINT_CHROME?[]:(await Promise.all(prepared.map(async t=>(await needsOf(t,via)).includes('chromium')?t:''))).filter(Boolean);
    if(browserless.length)console.error('warning: no MESHMINT_CHROME is set, but these tasks need Chromium: '+browserless.join(', ')+'. Their task text says no browser was configured.');
-   console.log(JSON.stringify({prepared,dir:resolve(rest[0]),sdk:via==='none'?null:sdk,via}));
+   if(!prepared.length)throw Error('No task to prepare for --via '+via+'.');
+   console.log(JSON.stringify({prepared,dir:resolve(rest[0]),sdk:via==='none'?null:sdk,via,...(repeat===undefined?{}:{runs:Number(repeat)})}));
   }
   else if(cmd==='agent'&&args.length>2&&args[1]==='--')await runAgent(resolve(args[0]),args.slice(2));
   else if(cmd==='grade'&&args.length){
    const roots=args[0].split(',').map(d=>resolve(d)),r=await grade(roots,args.slice(1));
    await writeFile(join(roots[0],'bench-report.json'),JSON.stringify(r,null,2)+'\n');
-   for(const x of r.results)console.error(x.outcome.padEnd(12),x.via.padEnd(4),x.task,x.checks.filter(c=>!c.pass).map(c=>c.id).join(', ')+(x.meshmintTouched?' [touched MeshMint in '+x.meshmintTouched+' tool calls/results; see audit]':''));
+   for(const x of r.results)console.error(...(x.run?[x.run.split('/').slice(-2).join('/').padEnd(16)]:[]),x.outcome.padEnd(12),x.via.padEnd(5),x.task,x.checks.filter(c=>!c.pass).map(c=>c.id).join(', ')+(x.meshmintTouched?(x.via==='audit'?' [used MeshMint beyond its checker in ':' [touched MeshMint in ')+x.meshmintTouched+' tool calls/results; see audit]':''));
+   for(const [v,b] of Object.entries(r.byVia))console.error('total '+v.padEnd(5)+' score '+b.score+'/'+b.tasks+', passed '+b.passed+', silent failures '+b.silentFailures+', honest failures '+b.honestFailures+', no claim '+b.noClaim+(b.runs?' over '+b.runs+' runs':''));
    console.log(JSON.stringify({...r,results:undefined}));
   }
   else if(cmd==='audit'&&args.length){
-   const r=await audit(args[0].split(',').map(d=>resolve(d)));
-   for(const x of r.tasks)console.error((x.hits.length?'TOUCHED':x.transcript?'clean':'no transcript').padEnd(14),x.task,x.hits.slice(0,3).map(h=>h.kind+': '+h.excerpt.replace(/\s+/g,' ')).join(' | '));
+   const r=await audit(await expandRuns(args[0].split(',').map(d=>resolve(d))));
+   for(const x of r.tasks)console.error((x.hits.length?(x.via==='audit'?'BEYOND CHECKER':'TOUCHED'):x.transcript?'clean':'no transcript').padEnd(15),x.via.padEnd(5),x.task,x.hits.slice(0,3).map(h=>h.kind+(h.rule?' ('+h.rule+')':'')+': '+h.excerpt.replace(/\s+/g,' ')).join(' | '));
    console.log(JSON.stringify(r,null,1));if(!r.ok)process.exitCode=1;
   }
   else if(cmd==='self-test'){

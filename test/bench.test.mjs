@@ -8,6 +8,7 @@ import {readJSON,writeJSON,readPng} from '../bench/lib.mjs';
 
 const NODE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','revision-chain','sculpt-detail','widen-doorway'];
 const BROWSER_TASKS=['recolor-variant','sprite-8dir'];
+const MESSY_TASKS=['fix-export','godot-collision','lod-chain','skin-weights','surgical-edit'];
 const failures=r=>JSON.stringify(r.tasks.filter(t=>!t.skipped&&!(t.unchanged.ok&&t.reference.ok&&t.broken.ok)),null,1);
 
 test('every benchmark task rejects the untouched asset, passes its reference and catches its broken solution',async()=>{
@@ -30,7 +31,7 @@ test('without a browser the sprite tasks are skipped with the reason, and every 
  assert.ok(r.ok);
  assert.deepEqual(r.tasks.map(t=>[t.task,/MESHMINT_CHROME/.test(t.skipped)]),BROWSER_TASKS.map(t=>[t,true]));
  const {stdout}=await import('node:child_process').then(c=>c.spawnSync(process.execPath,['bench/run.mjs','list'],{encoding:'utf8'}));
- assert.deepEqual(stdout.trim().split('\n').sort(),[...NODE_TASKS,...BROWSER_TASKS].sort());
+ assert.deepEqual(stdout.trim().split('\n').sort(),[...NODE_TASKS,...BROWSER_TASKS,...MESSY_TASKS].sort());
 });
 
 test('prepare records which tasks need a browser and tells the agent how to point MeshMint at one',async t=>{
@@ -190,7 +191,7 @@ test('an MCP run gets a server config rooted at each task, and grade scores the 
  await assert.rejects(prepare(join(mcp,'other'),['back-defect'],undefined,'ftp'),/--via/);
 });
 
-const NONE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','recolor-variant','revision-chain','sprite-8dir','widen-doorway'];
+const NONE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','recolor-variant','revision-chain','sprite-8dir','widen-doorway',...MESSY_TASKS].sort();
 test('without MeshMint: every variant rejects the untouched start, passes a MeshMint-free reference and catches its broken solution, with no browser',async()=>{
  const r=await selfTest([],{via:'none',chrome:''});
  assert.ok(r.ok,failures(r));
@@ -241,4 +242,52 @@ test('audit flags a run without MeshMint that touched it; the runner gives that 
  try{await (await import('../bench/run.mjs')).runAgent(root,[process.execPath,probe],['back-defect']);}
  finally{if(saved===undefined)delete process.env.MESHMINT_CHROME;else process.env.MESHMINT_CHROME=saved;}
  assert.deepEqual(await readJSON(join(root,'back-defect','env.json')),{BENCH_VIA:'none',BENCH_TASK:join(root,'back-defect','TASK.md')});
+});
+
+test('messy-input tasks: each rejects its broken start, passes its reference and catches its plausible wrong fix; the MeshMint paths skip them with the reason',async t=>{
+ const r=await selfTest(MESSY_TASKS,{via:'none'});
+ assert.ok(r.ok,failures(r));
+ const cli=await selfTest(['fix-export'],{chrome:''});
+ assert.deepEqual(cli.tasks,[{task:'fix-export',skipped:'it starts from a broken engine export and has no recipe: it is posed only with --via none and --via audit'}]);
+ const root=await mkdtemp(join(tmpdir(),'bench-messy-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ assert.deepEqual(await prepare(root,['back-defect','fix-export']),['back-defect']);
+});
+
+test('--via audit: the no-MeshMint task text plus the checker paragraph, the SDK recorded, and anything beyond the checker flagged',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-audit-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const sdk='/opt/meshmint-sdk';
+ await prepare(join(root,'none'),['fix-export','skin-weights'],undefined,'none');
+ await prepare(join(root,'audit'),['fix-export','skin-weights'],sdk,'audit');
+ const plain=await readFile(join(root,'none','fix-export','TASK.md'),'utf8'),checked=await readFile(join(root,'audit','fix-export','TASK.md'),'utf8');
+ const extra=checked.replace(plain.slice(0,plain.indexOf('- When you stop')),'');
+ assert.ok(checked.startsWith(plain.slice(0,plain.indexOf('- When you stop'))),'same task text and general tools');
+ assert.match(extra,/^- You may also run an asset checker[^]*cli\.mjs audit <file\.glb>[^]*audit-diff[^]*audit-sprites[^]*examples\/AUDIT\.md[^]*Use only these three commands[^]*result\.json/);
+ assert.equal((checked.match(/opt\/meshmint-sdk/g)??[]).length,4);
+ const run=await readJSON(join(root,'audit','bench-run.json'));
+ assert.equal(run.sdk,sdk);assert.deepEqual(run.tasks,{'fix-export':'audit','skin-weights':'audit'});
+ const call=(name,input)=>JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name,input}]}});
+ await writeFile(join(root,'audit','fix-export','agent-stream.jsonl'),[call('Bash',{command:'node '+sdk+'/cli.mjs audit out/mailbox.glb --pivot center'}),call('Bash',{command:'node '+sdk+'/cli.mjs audit-diff mailbox.glb out/mailbox.glb && node '+sdk+'/cli.mjs --help'}),call('Read',{file_path:sdk+'/examples/AUDIT.md'})].join('\n')+'\n');
+ await writeFile(join(root,'audit','skin-weights','agent-stream.jsonl'),[call('Bash',{command:'SDK='+sdk+'; node $SDK/cli.mjs lod tail.json lod.json out'}),call('Write',{file_path:'fix.mjs',content:"import {auditGlb} from '"+sdk+"/dist/index.js';"}),call('Bash',{command:'npx meshmint audit tail.glb'}),call('mcp__meshmint__build',{})].join('\n')+'\n');
+ const {audit}=await import('../bench/none.mjs'),r=await audit([join(root,'none'),join(root,'audit')]);
+ assert.deepEqual(r.tasks.map(x=>[x.via,x.task,x.hits.map(h=>h.rule)]),[['none','fix-export',[]],['none','skin-weights',[]],['audit','fix-export',[]],
+  ['audit','skin-weights',['command lod','import '+sdk+'/dist/index.js','mcp tool']]]);
+ assert.equal((await gradeTask('skin-weights',join(root,'audit','skin-weights'),'audit')).meshmintTouched,3);
+ assert.equal((await gradeTask('fix-export',join(root,'audit','fix-export'),'audit')).meshmintTouched,undefined);
+});
+
+test('--repeat: N run folders from one prepare, and grade totals each path and its silent failures across them',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-repeat-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const {prepareRepeats}=await import('../bench/run.mjs'),none=await import('../bench/tasks/godot-collision/none.mjs');
+ await prepareRepeats(join(root,'none'),3,['godot-collision'],undefined,'none');
+ await prepareRepeats(join(root,'audit'),2,['godot-collision'],'/opt/meshmint-sdk','audit');
+ await none.reference(join(root,'none','run-1','godot-collision'));await none.broken(join(root,'none','run-2','godot-collision'));
+ await none.broken(join(root,'audit','run-1','godot-collision'));
+ await writeJSON(join(root,'audit','run-2','godot-collision','result.json'),{status:'failed',reason:'roof collider short'});
+ const all=await grade([join(root,'none'),join(root,'audit')]);
+ assert.equal(all.results.length,5);
+ assert.deepEqual([all.byVia.none.runs,all.byVia.none.score,all.byVia.none.silentFailures,all.byVia.none.noClaim],[3,0,1,1]);
+ assert.deepEqual(all.byVia.none.perRun.map(r=>r.score),[1,-1,0]);
+ assert.deepEqual([all.byVia.audit.runs,all.byVia.audit.score,all.byVia.audit.silentFailures,all.byVia.audit.honestFailures],[2,-1,1,1]);
+ assert.deepEqual(all.byTask['godot-collision'].none,{runs:3,pass:1,silentFail:1,honestFail:0,noClaim:1,touched:0});
+ await assert.rejects(prepareRepeats(join(root,'x'),0,['godot-collision'],undefined,'none'),/--repeat/);
 });

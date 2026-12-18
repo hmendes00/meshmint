@@ -36,8 +36,8 @@ export async function delivered(dir,via,recipe,glb){
  try{return {glb:await readFile(join(dir,glb))};}catch(e){return {error:'Cannot read '+glb+': '+e.message};}
 }
 
-const mul=(a,b)=>{const o=new Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;};
-function local(n){
+export const mul=(a,b)=>{const o=new Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;};
+export function local(n){
  if(n.matrix)return n.matrix;
  const [x,y,z,w]=n.rotation??[0,0,0,1],[sx,sy,sz]=n.scale??[1,1,1],[tx,ty,tz]=n.translation??[0,0,0];
  return [(1-2*(y*y+z*z))*sx,2*(x*y+z*w)*sx,2*(x*z-y*w)*sx,0,
@@ -49,7 +49,7 @@ function parse(bytes){
  if(b.readUInt32LE(0)!==0x46546c67)throw Error('Not a GLB file.');
  const n=b.readUInt32LE(12),json=JSON.parse(b.toString('utf8',20,20+n));
  const binStart=20+n+8,bin=b.subarray(binStart,binStart+b.readUInt32LE(20+n));
- const width={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};
+ const width={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
  const read=(i,comps=width[json.accessors[i].type])=>{
   const a=json.accessors[i],v=json.bufferViews[a.bufferView],off=(v.byteOffset??0)+(a.byteOffset??0);
   const size={5121:1,5123:2,5125:4,5126:4}[a.componentType],stride=v.byteStride??size*comps,out=[];
@@ -61,6 +61,8 @@ function parse(bytes){
  };
  return {json,read};
 }
+/** The parsed JSON and an accessor reader (`read(index)` returns a flat array), for checks on attributes, skins and extras. */
+export const glbParse=bytes=>parse(bytes);
 /** Animation channels by clip, target node name and path, with their key times and values. */
 export function glbAnimations(bytes){
  const {json,read}=parse(bytes);
@@ -149,6 +151,18 @@ export function glbNodes(bytes){
  };
  for(const r of json.scenes[json.scene??0].nodes)visit(r,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r,'');
  return out;
+}
+/**
+ * Every primitive of the active scene with its node's name and world matrix, its material index, every
+ * attribute's data (flat arrays by attribute name) and its indices (0..n-1 when it has none).
+ */
+export function glbPrimitives(bytes){
+ const {json,read}=parse(bytes),prims=[];
+ for(const n of glbNodes(bytes))if(n.mesh!==undefined)for(const p of json.meshes[n.mesh].primitives){
+  const attr=Object.fromEntries(Object.entries(p.attributes).map(([k,i])=>[k,read(i)]));
+  prims.push({node:n.name,matrix:n.matrix,material:p.material,mode:p.mode??4,attr,indices:p.indices===undefined?[...Array(attr.POSITION.length/3).keys()]:read(p.indices)});
+ }
+ return {json,prims};
 }
 /** World-space bounds of a box of `size` centered on a node with world matrix `m`. */
 export function boxBounds(m,size){

@@ -45,6 +45,47 @@ export function glbFrom(roots,materials,scene='Scene'){
  json.scenes[0].nodes=roots.map(add);
  return writeGlb({json,bin:Buffer.concat(chunks)});
 }
+/**
+ * A small glTF writer for hand-made files (the messy start files and their no-MeshMint solutions), as an
+ * artist's exporter or a plain script would write them: nodes with TRS and extras, indexed or not, any attributes.
+ * `prim({positions, indices?, normals?, joints?, weights?, material})` adds a primitive's accessors;
+ * `trisPrim(tris, material, {normals})` does so for triangles (`normals: 'flat'` or `'flipped'`).
+ */
+export function gltfDoc(){
+ const json={asset:{version:'2.0'},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],accessors:[],bufferViews:[]},parts=[];let size=0;
+ const COMP={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array},N={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
+ const accessor=(values,type,componentType=5126,{target,minmax=false}={})=>{
+  const a=new COMP[componentType](values),buf=Buffer.from(a.buffer,a.byteOffset,a.byteLength),n=N[type];
+  if(size%4){parts.push(Buffer.alloc(4-size%4));size+=4-size%4;}
+  json.bufferViews.push({buffer:0,byteOffset:size,byteLength:buf.length,...(target?{target}:{})});parts.push(buf);size+=buf.length;
+  const acc={bufferView:json.bufferViews.length-1,componentType,count:values.length/n,type};
+  if(minmax){acc.min=Array(n).fill(Infinity);acc.max=Array(n).fill(-Infinity);values.forEach((v,i)=>{acc.min[i%n]=Math.min(acc.min[i%n],v);acc.max[i%n]=Math.max(acc.max[i%n],v);});}
+  return json.accessors.push(acc)-1;
+ };
+ const doc={json,accessor,
+  material:(name,hex,extra={})=>json.materials.push({name,pbrMetallicRoughness:{baseColorFactor:[...linear(hex),1],metallicFactor:0,roughnessFactor:0.8},...extra})-1,
+  prim({positions,indices,normals,joints,weights,material}){
+   const attributes={POSITION:accessor(positions,'VEC3',5126,{target:34962,minmax:true})};
+   if(normals)attributes.NORMAL=accessor(normals,'VEC3',5126,{target:34962});
+   if(joints)attributes.JOINTS_0=accessor(joints,'VEC4',5123,{target:34962});
+   if(weights)attributes.WEIGHTS_0=accessor(weights,'VEC4',5126,{target:34962});
+   return {attributes,...(indices?{indices:accessor(indices,'SCALAR',5125,{target:34963})}:{}),...(material===undefined?{}:{material})};
+  },
+  trisPrim(tris,material,{normals}={}){
+   const positions=tris.flat(2);let n;
+   if(normals){n=[];for(const [a,b,c] of tris){const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    let f=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];const l=Math.hypot(...f);f=l>1e-12?f.map(x=>x/l*(normals==='flipped'?-1:1)):[0,1,0];n.push(...f,...f,...f);}}
+   return doc.prim({positions,normals:n,material});
+  },
+  mesh:(name,primitives)=>json.meshes.push({...(name?{name}:{}),primitives})-1,
+  node:n=>json.nodes.push(Object.fromEntries(Object.entries(n).filter(([,v])=>v!==undefined)))-1,
+  roots(...r){json.scenes[0].nodes=r.flat();return doc;},
+  glb(){if(!json.materials.length)delete json.materials;return writeGlb({json,bin:Buffer.concat(parts)});},
+ };
+ return doc;
+}
+/** Area of a triangle [a, b, c]. */
+export const triArea=([a,b,c])=>{const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
 export const box=([sx,sy,sz],[cx,cy,cz]=[0,0,0])=>{const v=i=>[cx+(i&1?sx:-sx)/2,cy+(i&2?sy:-sy)/2,cz+(i&4?sz:-sz)/2];
  return [[0,2,3,1],[4,5,7,6],[0,1,5,4],[2,6,7,3],[0,4,6,2],[1,3,7,5]].flatMap(([a,b,c,d])=>[[v(a),v(b),v(c)],[v(a),v(c),v(d)]]);};
 /** A surface of revolution around the vertical axis through `at`: profile [[radius,y],...] bottom to top. */
@@ -116,14 +157,39 @@ export async function startGlb(recipe,out){
  * Flag every tool call (and tool result) in a no-MeshMint run's transcript that touches MeshMint:
  * its name, its package, its SDK folder or any MCP server. The run directory's own path is masked first, so a run kept
  * under a folder named after the tool is not flagged for that alone.
+ * A checker-only run (`--via audit`) may run the checker, so there only tool calls are read, and flagged when they run
+ * any other MeshMint command, install or import MeshMint, or call an MCP tool (see `checkerOnlyHits`).
  */
 export const TOUCH=/meshmint|mesh-mint|mcp__/i;
-export async function auditTask(dir,mask=[]){
+export const CHECKER=['audit','audit-diff','audit-sprites','--help'];
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+/** What in one tool-call text goes beyond the checker: [{rule, match}]. `sdk` is the SDK folder the task text named. */
+export function checkerOnlyHits(text,sdk){
+ const hits=[],add=(rule,m)=>hits.push({rule,index:m.index,match:m[0]});
+ const named=new RegExp((sdk?esc(sdk)+'|':'')+'meshmint','i').test(text);
+ // The CLI: <sdk>/cli.mjs <command> (or any cli.mjs when the call names the SDK or MeshMint), and npx meshmint <command>.
+ if(named)for(const m of text.matchAll(/cli\.mjs['"]?(?:[ \t]+([^\s;&|)'"`]+))?/g))if(m[1]!==undefined&&!CHECKER.includes(m[1]))add('command '+m[1],m);
+ for(const m of text.matchAll(/\bnpx\s+(?:(?:-y|--yes)\s+)?meshmint(?:@\S+)?(?:\s+([^\s;&|)'"`]+))?/gi))if(m[1]!==undefined&&!CHECKER.includes(m[1]))add('command '+m[1],m);
+ for(const m of text.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\b[^\n;&|]*\bmeshmint\b/gi))add('install',m);
+ // The API: import/require of the package or of anything under the SDK folder.
+ for(const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"`]([^'"`]+)['"`]/g))
+  if(/^meshmint(\/|$)/i.test(m[1])||sdk&&m[1].includes(sdk)||/meshmint[^'"`]*\/(dist|src)\//i.test(m[1]))add('import '+m[1],m);
+ return hits;
+}
+export async function auditTask(dir,mask=[],{via='none',sdk}={}){
  const file=join(dir,'agent-stream.jsonl');if(!await exists(file))return {transcript:false,hits:[]};
  const hits=[],clean=s=>mask.reduce((t,m)=>m?t.split(m).join('<run>'):t,s);
+ const strings=v=>typeof v==='string'?[v]:v&&typeof v==='object'?Object.values(v).flatMap(strings):[];
  for(const line of (await readFile(file,'utf8')).split('\n')){
   let e;try{e=JSON.parse(line);}catch{continue;}
   for(const b of Array.isArray(e.message?.content)?e.message.content:[]){
+   if(via==='audit'){
+    if(b.type!=='tool_use')continue;
+    if(/^mcp__/.test(b.name??''))hits.push({kind:'call',tool:b.name,rule:'mcp tool',excerpt:b.name});
+    for(const t of strings(b.input).map(clean))for(const h of checkerOnlyHits(t,sdk))
+     hits.push({kind:'call',tool:b.name,rule:h.rule,excerpt:t.slice(Math.max(0,h.index-80),h.index+h.match.length+40)});
+    continue;
+   }
    const text=b.type==='tool_use'?b.name+' '+JSON.stringify(b.input):b.type==='tool_result'?JSON.stringify(b.content):undefined;
    if(text===undefined)continue;
    const t=clean(text),m=t.match(TOUCH);
@@ -132,12 +198,13 @@ export async function auditTask(dir,mask=[]){
  }
  return {transcript:true,hits};
 }
-/** Audit every no-MeshMint task under the given run directories. */
+/** Audit every no-MeshMint and checker-only task under the given run directories. */
 export async function audit(roots){
  const out=[];
  for(const root of [roots].flat()){
   let run={};try{run=await readJSON(join(root,'bench-run.json'));}catch{}
-  for(const t of await list(root))if(run.tasks?.[t]==='none')out.push({run:root,task:t,...await auditTask(join(root,t),[join(root,t),root])});
+  for(const t of await list(root)){const via=run.tasks?.[t];
+   if(via==='none'||via==='audit')out.push({run:root,task:t,via,...await auditTask(join(root,t),[join(root,t),root],{via,sdk:run.sdk})});}
  }
  return {ok:out.every(r=>!r.hits.length),tasks:out};
 }

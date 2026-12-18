@@ -6,6 +6,8 @@
 // and file tools, but no shell, so it cannot fall back to the CLI. BENCH_ALLOW_BASH=1 keeps the shell.
 // A task prepared with --via none (BENCH_VIA=none, set by the runner) gets the shell and file tools
 // and no MCP server at all, not even one configured for the user; `run.mjs audit` checks it stayed off MeshMint.
+// A task prepared with --via audit (BENCH_VIA=audit) gets the same tools; its task text allows only MeshMint's checker
+// commands, and `run.mjs audit` flags any other MeshMint command or API import.
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,stat} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
@@ -16,7 +18,7 @@ const tools=mcp?[...(process.env.BENCH_ALLOW_BASH==='1'?['Bash']:[]),'Read','Wri
 const args=['-p',task,'--output-format','stream-json','--verbose','--permission-mode','acceptEdits',
  '--allowedTools',...tools,'--max-turns',process.env.BENCH_MAX_TURNS??'60',
  ...(mcp?['--mcp-config','.mcp.json','--strict-mcp-config',...(process.env.BENCH_ALLOW_BASH==='1'?[]:['--disallowedTools','Bash'])]:[]),
- ...(via==='none'&&!mcp?['--strict-mcp-config']:[]),
+ ...((via==='none'||via==='audit')&&!mcp?['--strict-mcp-config']:[]),
  ...(process.env.BENCH_MODEL?['--model',process.env.BENCH_MODEL]:[])];
 const usage={agent:'claude-code',via,toolCalls:0,...(mcp?{mcpToolCalls:0}:{}),inputTokens:0,outputTokens:0};
 let buffer='';
