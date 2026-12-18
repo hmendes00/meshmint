@@ -5,7 +5,12 @@ import {join} from 'node:path';
 import zlib from 'node:zlib';
 
 export const SDK=new URL('..',import.meta.url).pathname.replace(/\/$/,'');
-export const sdk=()=>import(SDK+'/dist/index.js');
+// Graders compile recipes with the SDK a run was prepared against (see useSdk), so a
+// stale or newer repository build cannot change a run's grade.
+let current=null;
+export const useSdk=dir=>{current=dir||null;};
+export const sdkDir=()=>current??SDK;
+export const sdk=()=>import(sdkDir()+'/dist/index.js');
 export const readJSON=async p=>JSON.parse(await readFile(p,'utf8'));
 export const writeJSON=async (p,v)=>{await mkdir(join(p,'..'),{recursive:true});await writeFile(p,JSON.stringify(v,null,2)+'\n');};
 export const exists=async p=>{try{await stat(p);return true;}catch{return false;}};

@@ -4,7 +4,7 @@ import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
-import {SDK,exists,list,readJSON} from './lib.mjs';
+import {SDK,exists,list,readJSON,useSdk,sdkDir} from './lib.mjs';
 import {audit,auditTask} from './none.mjs';
 
 const TASKS=new URL('./tasks/',import.meta.url).pathname;
@@ -127,13 +127,18 @@ function summary(results){
 }
 /** Grade every prepared task under one or more run directories; byVia scores the CLI, MCP and no-MeshMint paths separately. */
 export async function grade(roots,names=[]){
- const picked=await tasks(names),results=[];
+ const picked=await tasks(names),results=[],versions=new Set();
  for(const root of [roots].flat()){
-  let via={};try{via=(await readJSON(join(root,'bench-run.json'))).tasks??{};}catch{}
-  for(const t of picked)if(await exists(join(root,t)))results.push({...await gradeTask(t,join(root,t),via[t]),...([roots].flat().length>1?{run:root}:{})});
+  let run={};try{run=await readJSON(join(root,'bench-run.json'));}catch{}
+  const via=run.tasks??{};
+  // Grade with the SDK the run used; a none run (sdk null) and older records fall back to this checkout.
+  useSdk(run.sdk&&await exists(join(run.sdk,'dist','index.js'))?run.sdk:null);
+  versions.add((await readJSON(join(sdkDir(),'package.json'))).version);
+  try{for(const t of picked)if(await exists(join(root,t)))results.push({...await gradeTask(t,join(root,t),via[t]),...([roots].flat().length>1?{run:root}:{})});}
+  finally{useSdk(null);}
  }
  const byVia=Object.fromEntries(VIA.map(v=>[v,results.filter(r=>r.via===v)]).filter(([,r])=>r.length).map(([v,r])=>[v,summary(r)]));
- return {format:'meshmint.bench.v1',sdk:(await readJSON(join(SDK,'package.json'))).version,...summary(results),byVia,results};
+ return {format:'meshmint.bench.v1',sdk:[...versions].join(', ')||(await readJSON(join(SDK,'package.json'))).version,...summary(results),byVia,results};
 }
 
 /** Run an agent command once per prepared workspace, timing each run. */
