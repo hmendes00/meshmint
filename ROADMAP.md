@@ -460,6 +460,47 @@ What it showed:
   recipe, so this compares the CLI and MCP paths, not MeshMint against
   hand-written three.js or Blender scripts. That needs its own task set.
 
+**Second run (0.91.0 from npm, same model and cap).** Five tasks were added:
+sprite-8dir and recolor-variant (the 2.5D case; both need Chromium),
+engine-export (Godot LODs and collider), budget-revise and sculpt-detail.
+The MCP server has no sprite, capture or sculpt tool, so the MCP path ran
+the 7 tasks it can do. Transcripts were audited again: no agent read the
+repository, the graders or the reference solutions.
+
+| Path | Tasks | Score | Silent fail | Tool calls | Cost | Time |
+|---|---|---|---|---|---|---|
+| CLI | 10 | 10/10 | 0 | 140 | $6.45 | 22.4 min |
+| MCP only (no shell) | 7 | 7/7 | 0 | 204 | $5.32 | 11.1 min |
+
+What it showed:
+- **Still no silent failures,** now on 17 runs including sculpting and
+  pixel-registered sprites.
+- **`build_set` worked, partly.** MCP prop-set fell from 153 tool calls and
+  $2.37 to 64 calls and $1.62, with 11 MeshMint calls. Most of what is left is
+  the agent writing 30 recipe files one by one before a single `build_set`.
+  On the original five tasks MCP went from $4.50 to $3.69, while the CLI
+  stayed the same ($2.89, now $2.78).
+- **MCP costs more on multi-step work.** engine-export and mobile-lod each
+  took about 52 calls ($1.30) through MCP, against 23–28 calls ($1.10–1.17)
+  through the CLI. The agent pieces together `inspect`, `check` and
+  `preview` calls where a CLI agent writes one script.
+- **The harder tasks did not separate anything.** Every one passed on the
+  first attempt, and each task's self-test proves its grader rejects a
+  plausible wrong answer. The suite now measures cost more than capability.
+  The next useful signals are (a) the same tasks with no MeshMint, and
+  (b) tasks that span several assets and revisions in one session.
+- **SDK gaps found while writing the tasks (not yet fixed):** `sprites`
+  refuses static props (no animation clip) and takes one camera direction
+  per run, so an 8-direction sheet means 8 runs and the agent's own PNG
+  code; `capture` allows at most 5 views per run; the `preview` CLI cannot
+  aim a fixed game camera (only the library's `renderPreview({cameras})`
+  can); nothing recolors part regions of an existing sheet; `lod --engine`
+  puts review files next to the files meant for the engine; knobs cannot
+  express "a support at least every 1.5 m"; the sculpt report says
+  "visible" without a depth; and `ground: true` centers on bounds that
+  include accessories. The MCP server also has no sprite, capture or
+  sculpt tool.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible
