@@ -425,6 +425,41 @@ passes a reference and catches a plausible wrong solution. Not yet done:
 recorded agent runs and blind visual review. The first scored run should be
 the baseline for Phase 2.
 
+**First recorded run (0.90.0 from npm, Claude Code headless with its default
+model, 60-turn cap).** Transcripts were kept and audited: no agent read the
+repository, the graders or the reference solutions.
+
+| Path | Score | Pass | Honest fail | Silent fail | Tool calls | Cost | Time |
+|---|---|---|---|---|---|---|---|
+| CLI | 5/5 | 5 | 0 | 0 | 59 | $2.89 | 8.4 min |
+| MCP only (no shell) | 4/5 | 4 | 1 | 0 | 218 | $4.50 | 10.5 min |
+
+What it showed:
+- **No silent failures on either path.** Every "done" claim was true. This is
+  the property the report envelope work was for.
+- **The one MCP failure was the task text, not MeshMint.** On back-defect the
+  agent found and fixed the right defect, and its output passes all four
+  checks. It reported "failed" because "must look exactly the same from the
+  front" seemed to forbid removing the panel that hung below the floor, which
+  was visible from the front. The task now lists the front surfaces that must
+  not move.
+- **MCP has no batch path.** The 30-prop set took 16 turns and $0.91 through
+  the CLI (the agent wrote one generator script and one checker), but 153
+  turns and $2.37 through MCP: 30 separate builds and 32 previews. Without
+  prop-set the two paths cost about the same ($1.98 CLI, $2.13 MCP). Next:
+  batch `build`/`preview` in the MCP server, so a set is one call and one
+  contact sheet.
+- **The suite is now too easy to steer by.** 9 of 10 passed. Add harder
+  tasks: the two sprite tasks for the 2.5D case (8-direction sheet, a recolor
+  that stays pixel-registered), an engine-ready LOD+collider export, and a
+  budgeted revision.
+- **Phase 4 has no evidence yet.** No task sculpts, so no run hit
+  `SCULPT_NO_EFFECT` or the work limit. It stays gated until a sculpt task
+  does.
+- **Not measured:** the same tasks without MeshMint. Every task starts from a
+  recipe, so this compares the CLI and MCP paths, not MeshMint against
+  hand-written three.js or Blender scripts. That needs its own task set.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible
