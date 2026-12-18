@@ -8,9 +8,11 @@ import {buildAsync} from '../dist/index.js';
 import {spriteSheet} from '../sprites/command.mjs';
 import {spriteBatch} from '../sprites/batch.mjs';
 
-const chrome=process.env.MESHMINT_CHROME??'chromium';
-let available=true;
-try{execFileSync(chrome,['--version'],{timeout:4000,stdio:'ignore'});}catch{available=false;}
+// Opt-in like the other browser tests: a `chromium` that only answers --version (as on CI runners
+// whose sandbox cannot start) must not turn these into failures.
+const chrome=process.env.MESHMINT_CHROME;
+let available=Boolean(chrome);
+if(available)try{execFileSync(chrome,['--version'],{timeout:4000,stdio:'ignore'});}catch{available=false;}
 test('incremental camera-locked rebuild keeps unchanged bytes and falls back on invalid receipts', {skip:!available},async()=>{
  const d=await mkdtemp(join(tmpdir(),'mm-incr-'));
  try{
