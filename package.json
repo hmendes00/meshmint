@@ -43,7 +43,7 @@
     "import": "./dist/index.js"
   },
   "bin": {
-    "meshmint": "./cli.mjs"
+    "meshmint": "cli.mjs"
   },
   "engines": {
     "node": ">=20"
