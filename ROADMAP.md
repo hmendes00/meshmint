@@ -578,9 +578,12 @@ Every checker-arm run did call it. Transcript audit clean.
 | Model | No checker | With checker |
 |---|---|---|
 | default | 15/15, $7.14 | 15/15, $6.06 |
-| cheapest | 13/15, 2 silent fails | 11/15, 4 silent fails |
+| cheapest | 14/15, 1 silent fail | 12/15, 3 silent fails |
 
 What it showed:
+- *Corrected:* the godot-collision grader wrongly treated `_colonly` as
+  drawn (Godot accepts `-`, `_` or `$` before the hint, in any case); two
+  runs it failed were right. Numbers above are regraded.
 - **A checker with blind spots creates false confidence.** The cheap model
   failed lod-chain 3/3 with the checker (LOD dropped the jug handle; the
   checker's silhouette score 0.92 passed it), 1/3 without. It ran the audit,

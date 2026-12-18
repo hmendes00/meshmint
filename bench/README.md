@@ -32,7 +32,7 @@ Agents must not see this directory, which holds the reference solutions.
 Point them at an extracted release instead:
 
 ```bash
-npm run release:zip && unzip -q ../MeshMint-v0.94.0-SDK.zip -d /tmp/meshmint-sdk
+npm run release:zip && unzip -q ../MeshMint-v0.95.0-SDK.zip -d /tmp/meshmint-sdk
 ```
 
 ```bash
@@ -255,7 +255,7 @@ graders' reader in `lib.mjs`, as an agent would with `@gltf-transform/core`.
 ### Messy inputs and the checker (`--via audit`)
 
 The tasks above start from clean files, and a strong agent with plain scripts
-rarely goes wrong on them. MeshMint 0.94.0 added a checker for any GLB
+rarely goes wrong on them. MeshMint 0.95.0 added a checker for any GLB
 (`audit`, `audit-diff`, `audit-sprites`; see the SDK's `examples/AUDIT.md`).
 The fourth path asks whether an agent working with its usual tools does
 better when it also has that checker:

@@ -4,7 +4,7 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.95.0
 
 The audit closes blind spots found by the checker benchmark and says what it
 did not verify. Existing codes keep their meaning; GLB bytes are unchanged.

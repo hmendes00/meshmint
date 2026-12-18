@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {check,glbTriangles,glbNodes,boundsOf} from '../../lib.mjs';
 import {linear} from '../../none.mjs';
 import {startVisible,COLORS} from './model.mjs';
-const COLLIDER=/-(conv)?colonly$/,HINT=/-(col|convcol|rigid|navmesh|noimp|vehicle|wheel)$/;
+// Godot's importer reads a hint after '-', '_' or '$', in any case, ignoring trailing digits and '_'.
+const COLLIDER=/[-_$](conv)?colonly[\d_]*$/i,HINT=/[-_$](col|convcol|rigid|navmesh|noimp|vehicle|wheel)[\d_]*$/i;
 const key=v=>v.map(p=>p.map(x=>x.toFixed(4)).join(',')).sort().join(';');
 export async function grade(dir){
  let bytes,json,tris,nodes;
