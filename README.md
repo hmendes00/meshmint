@@ -16,7 +16,7 @@ npm ci
 npm run build
 ```
 
-For a ready-to-run SDK ZIP, run `npm run release:zip -- /absolute/path/MeshMint-v0.93.0-SDK.zip`. The ZIP is tested after unpacking and needs no installation or compilation. Run `npm test` to check the source; browser tests can use a Chromium or Chrome Headless Shell binary via `MESHMINT_CHROME` and `MESHMINT_CHROMIUM`. Chromium is only needed for the browser-based workflows.
+For a ready-to-run SDK ZIP, run `npm run release:zip -- /absolute/path/MeshMint-v0.94.0-SDK.zip`. The ZIP is tested after unpacking and needs no installation or compilation. Run `npm test` to check the source; browser tests can use a Chromium or Chrome Headless Shell binary via `MESHMINT_CHROME` and `MESHMINT_CHROMIUM`. Chromium is only needed for the browser-based workflows.
 
 To release, bump `version` in `package.json` (and `src/version.ts`), close the "Unreleased" section of `MIGRATION.md` under that version, and push to `main`. The release workflow then tests and packages the SDK, publishes it to npm through trusted publishing (no stored token), and creates the `v<version>` tag and GitHub release. It skips whichever of those already exists.
 
