@@ -4,7 +4,7 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.92.0
 
 Sprite sheets for 2D-look games built in 3D. All changes are additive:
 existing settings, manifests and outputs are unchanged. See

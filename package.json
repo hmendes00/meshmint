@@ -1,6 +1,6 @@
 {
   "name": "meshmint",
-  "version": "0.91.0",
+  "version": "0.92.0",
   "description": "Headless TypeScript authoring for stylized game assets.",
   "license": "MIT",
   "repository": {
