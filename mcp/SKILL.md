@@ -44,6 +44,31 @@ a new build, never an edit of the exported file.
    allows", "just enough for a 1.3 m cart", "without moving the floor or
    sockets"), use `revise` instead of guessing numbers: see below.
 
+## Making a set
+
+For many related assets (30 props on one palette, a crate in eight sizes),
+do not build and preview them one by one.
+
+1. **Write a few bases.** One recipe per kind of item (crate, barrel,
+   lamp, ...), each with `"ground": true`, the shared palette and `knobs`
+   for the numbers that vary (or `defineKnobs` in `bases`, as in `revise`).
+2. **One batch call.** `build_set` with every item (`{"name": "crate-07",
+   "base": "crate", "knobs": {"width": 0.8}}`, a recipe path or an inline
+   recipe), the set's rules in `checks` (`palette`, `maxTriangles`,
+   `totalTriangles`, `maxSize`) and a new `out`. Add `preview: true` to get
+   the sheet in the same call.
+3. **One sheet.** Otherwise `preview` with `set: ["<out>"]`: one labeled
+   iso thumbnail per item at one shared scale. Look at every item.
+4. **Fix and re-run.** Read the diagnostics of items with `ok: false` and
+   each warning's item path: `SET_DUPLICATE` (the same model under another
+   name: change its knobs or shape), `SET_PALETTE`, `SET_OVER_BUDGET`, `SET_TOO_LARGE`,
+   `SET_NOT_GROUNDED`. Change those items or bases and run `build_set` again
+   into a new `out`. One bad item never stops the rest, but the set is
+   `ok: false` until every item builds.
+
+Without `out`, `build_set` only compiles and checks: a batch inspect. See
+`docs` topic `sets`.
+
 ## Updating an existing asset
 
 - Measure first: `inspect` gives the bounds of every part. Change only the

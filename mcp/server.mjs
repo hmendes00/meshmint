@@ -171,8 +171,8 @@ async function docs(a){
  const file=topics[topic];
  if(!file||!await exists(join(SDK,file)))fail('DOCS_UNKNOWN','$args.topic',`No guide named ${a.topic}. Call docs with topic "index" for the list.`);
  const text=await readFile(join(SDK,file),'utf8');
- const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, inspect, preview, patch, lod, revise (for `meshmint revise`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
- return {text:text+(['skill','mcp'].includes(topic)?'':note),value:{ok:true,topic,file}};
+ const note='\n\n---\nWith the MCP server, use the tools instead of the CLI lines above: build for `<recipe> <out>`, build_set for many assets at once, inspect, preview, patch, lod, revise (for `meshmint revise`) and check (kind revision-check, mesh-clearance, route-clearance, lod-review, palette-audit).';
+ return {text:text+(['skill','mcp','sets'].includes(topic)?'':note),value:{ok:true,topic,file}};
 }
 
 // ---------------------------------------------------------------- tools
@@ -214,8 +214,41 @@ async function build(root,a){
   warnings:[...diagWarnings(asset.report.diagnostics),...warnings],source,output:root.show(out),files,...brief(asset.report),...(asset.engine?{engine:{...engine,import:glbName}}:{})});
 }
 
+// A set entry is a recipe, a GLB, or a directory whose GLBs (such as a build_set output) all join the sheet.
+async function previewSet(root,a){
+ const {buildAsync}=await lib(),entries=[],skipped=[];
+ const out=a.out===undefined?undefined:await root.fresh(a.out,'$args.out','dir');
+ for(const [i,p] of a.set.entries()){
+  const at='$args.set.'+i,f=await root.inside(p,at);
+  let s;try{s=await stat(f);}catch{fail('NOT_FOUND',at,`Cannot find ${p}. Paths resolve against ${root.dir}.`);}
+  const list=s.isDirectory()?(await readdir(f)).filter(n=>n.toLowerCase().endsWith('.glb')).sort().map(n=>({file:join(f,n),label:at,id:n.slice(0,-4)})):[{file:f,label:at,id:stem(p).replace(/\.glb$/i,'')}];
+  if(s.isDirectory()&&!list.length)fail('PREVIEW_INPUT',at,`${p} holds no .glb files. Give recipes, GLBs or a build_set output directory.`);
+  for(const e of list){
+   const bytes=await readFile(await root.inside(e.file,e.label));
+   if(bytes.length>=4&&bytes.readUInt32LE(0)===0x46546c67){entries.push({id:e.id,glb:new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength),source:root.show(e.file)});continue;}
+   // A recipe that does not build is skipped with a warning, so the rest of the set still draws.
+   try{const recipe=JSON.parse(bytes.toString('utf8')),asset=await buildAsync(recipe,{strict:false});entries.push({id:slug(e.id)||'item',glb:asset.glb,source:root.show(e.file)});}
+   catch(err){const d=errorDiagnostics(err)[0];skipped.push({code:'PREVIEW_SET_SKIPPED',path:e.label,message:`${root.show(e.file)} was not drawn: ${d.code} at ${d.path}: ${d.message}`});}
+  }
+  if(entries.length>SET_MAX)fail('ARGUMENT','$args.set',`A set sheet holds at most ${SET_MAX} items; this set has more. Split it.`);
+ }
+ if(!entries.length)fail('PREVIEW_INPUT','$args.set','Nothing in the set could be drawn. '+skipped.map(w=>w.message).join(' '));
+ const ids=new Map();for(const e of entries){const n=(ids.get(e.id)??0)+1;ids.set(e.id,n);if(n>1)e.id+='-'+n;}
+ const sheet=await setSheet(entries,a);
+ const value=envelope({...sheet.value,warnings:[...skipped,...sheet.value.warnings],input:'set',sources:entries.map(e=>e.source)});
+ if(out){
+  await root.makeDir(out,'$args.out');
+  await root.writeNew(join(out,'sheet.png'),sheet.png,'$args.out');
+  value.output=root.show(out);value.files=[root.show(join(out,'sheet.png')),root.show(join(out,'report.json'))];
+  await root.writeNew(join(out,'report.json'),JSON.stringify(value,null,2)+'\n','$args.out');
+ }
+ return {value,content:[{type:'text',text:sheet.text+(value.warnings.length?' Warnings: '+value.warnings.map(w=>w.code).join(', ')+'.':'')},sheet.image]};
+}
+
 async function preview(root,a){
- const k=exactlyOne(a,['recipe','recipeJson','glb']);
+ const k=exactlyOne(a,['recipe','recipeJson','glb','set']);
+ if(k==='set')return previewSet(root,a);
+ if(a.frame!==undefined)fail('ARGUMENT','$args.frame','frame applies to a set sheet (set).');
  const [{buildAsync,renderPreview},png]=await Promise.all([lib(),codec()]);
  let glb,built=[],source;
  if(k==='glb'){
@@ -354,6 +387,152 @@ async function revise(root,a){
  return {value,content:[{type:'text',text:summary},...(result.preview?[{type:'image',data:Buffer.from(result.preview.compare.png).toString('base64'),mimeType:'image/png'}]:[])]};
 }
 
+// ---------------------------------------------------------------- sets
+// Many related assets in one call: each item builds on its own, so one bad item never stops the rest.
+const SET_MAX=64;
+const itemName=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const slug=s=>String(s??'').toLowerCase().replace(/[^a-z0-9_-]+/g,'-').replace(/^[-_]+|-+$/g,'').slice(0,64);
+const stem=p=>basename(p).replace(/\.json$/i,'');
+const sameValue=(a,b)=>typeof a==='string'&&typeof b==='string'?a.toLowerCase()===b.toLowerCase():JSON.stringify(a)===JSON.stringify(b);
+// Same model = the same triangles once centered on the ground, to the millimeter, whatever the names, materials or part order.
+function geometryKey(scene,createHash){
+ const b=scene.bounds,c=[(b.min[0]+b.max[0])/2,b.min[1],(b.min[2]+b.max[2])/2],tris=[];
+ for(const p of scene.prims)for(let t=0;t<p.idx.length;t+=3){
+  const v=[0,1,2].map(j=>{const i=3*p.idx[t+j];return [0,1,2].map(k=>Math.round((p.pos[i+k]-c[k])*1e3)).join(',');});
+  tris.push(v.sort().join(';'));
+ }
+ return createHash('sha256').update(tris.sort().join('|')).digest('hex');
+}
+function glbMaterials(glb){
+ try{const v=new DataView(glb.buffer,glb.byteOffset,glb.byteLength),json=JSON.parse(new TextDecoder().decode(glb.subarray(20,20+v.getUint32(12,true))));return (json.materials??[]).map(m=>m.name);}
+ catch{return [];}
+}
+// Thumbnail size by count, so a 30-item sheet stays well under 150 KB of base64.
+const thumb=n=>n<=4?160:n<=12?128:n<=36?96:72;
+async function setSheet(entries,a){
+ const [{renderPreviewSet},png]=await Promise.all([lib(),codec()]);
+ if(a.views!==undefined&&a.views.length!==1)fail('ARGUMENT','$args.views','A set sheet shows one view per item. Give one view, or leave views out for iso.');
+ for(const k of ['orbit','elevation'])if(a[k]!==undefined)fail('ARGUMENT','$args.'+k,`A set sheet shows one view per item; ${k} applies to one asset. Preview single items for turns.`);
+ const options={size:a.size??thumb(entries.length),...(a.views?{view:a.views[0]}:{}),...(a.frame?{frame:a.frame}:{}),...(a.toon?{toon:true}:{}),...(a.outline?{outline:true}:{}),
+  ...(a.background!==undefined&&a.background!=='transparent'?{sheetBackground:a.background}:{})};
+ const {sheet,report}=renderPreviewSet(entries,options,png),bytes=sheet.png.length,base64=Math.ceil(bytes/3)*4;
+ const value={...report,sheet:{...report.sheet,bytes,base64Bytes:base64}};
+ const scale=report.frame==='shared'?`one shared scale (${report.items[0].pixelsPerMeter} px per meter), so sizes compare`:'each item scaled to fill its cell';
+ const text=`Set sheet of ${entries.length} item${entries.length>1?'s':''}: ${report.view} thumbnails at ${report.size} px, ${scale}; ${report.sheet.columns} columns x ${report.sheet.rows} rows, left to right, top to bottom, `+
+  `labeled by name. The attached image is ${report.sheet.width}x${report.sheet.height} (${(base64/1024).toFixed(1)} KB as base64). Check every item against what you meant to make.`;
+ return {value,text,image:{type:'image',data:Buffer.from(sheet.png).toString('base64'),mimeType:'image/png'},png:sheet.png};
+}
+
+async function buildSet(root,a){
+ const [{buildAsync,applyKnobs,readRasterScene},{createHash}]=await Promise.all([lib(),import('node:crypto')]);
+ const c=a.checks??{};
+ if(a.out!==undefined&&a.out.toLowerCase().endsWith('.glb'))fail('ARGUMENT','$args.out','Give a new directory: a set writes one GLB per item.');
+ const out=a.out===undefined?undefined:await root.fresh(a.out,'$args.out','dir');
+ // Bases are loaded once and shared by the items that name them; a bad base fails only those items.
+ const bases=new Map(),files=new Map();
+ const readPath=(p,label)=>{if(!files.has(p))files.set(p,root.json(p,label).then(r=>({r}),e=>({e})));return files.get(p).then(x=>{if(x.e)throw x.e;return structuredClone(x.r);});};
+ const base=id=>{
+  if(!bases.has(id))bases.set(id,(async()=>{
+   const at='$args.bases.'+id,b=a.bases?.[id];
+   if(!isObject(b))fail('SET_BASE',at,`No base ${id}. Bases: ${Object.keys(a.bases??{}).join(', ')||'none'}. Give bases as {"name":{"recipe":"path.json"} or {"recipeJson":{...}}}.`);
+   for(const k of Object.keys(b))if(!['recipe','recipeJson','defineKnobs'].includes(k))fail('ARGUMENT',at+'.'+k,'Unknown base key. Use recipe, recipeJson, defineKnobs.');
+   if((b.recipe===undefined)===(b.recipeJson===undefined))fail('ARGUMENT',at,'Give exactly one of recipe (a path) or recipeJson.');
+   if(b.recipe!==undefined&&typeof b.recipe!=='string')fail('ARGUMENT',at+'.recipe','Use a path relative to the server root.');
+   if(b.recipeJson!==undefined&&!isObject(b.recipeJson))fail('ARGUMENT',at+'.recipeJson','Use a recipe object.');
+   return {recipe:b.recipe!==undefined?await readPath(b.recipe,at+'.recipe'):b.recipeJson,defs:b.defineKnobs,defsAt:at+'.defineKnobs'};
+  })().then(r=>({r}),e=>({e})));
+  return bases.get(id).then(x=>{if(x.e)throw x.e;return {...x.r,recipe:structuredClone(x.r.recipe)};});
+ };
+ if(out)await root.makeDir(out,'$args.out');
+ const taken=new Set(),rows=[],keys=new Map();
+ for(const [i,item] of a.items.entries()){
+  const at='$args.items.'+i;let name=item.name,source,defsAt=at+'.defineKnobs';
+  try{
+   const forms=['recipe','recipeJson','base'].filter(k=>item[k]!==undefined);
+   if(forms.length!==1)fail('ARGUMENT',at,`Give exactly one of recipe, recipeJson or base${forms.length?' (got '+forms.join(', ')+')':''}.`);
+   // Default names: the file stem or recipe name; a variant (knobs) or a base item adds its item number.
+   const label=slug(item.base??(item.recipe!==undefined?stem(item.recipe):item.recipeJson?.name))||'item';
+   name??=item.knobs!==undefined||item.base!==undefined?label+'-'+(i+1):label;
+   let recipe,defs;
+   if(item.recipe!==undefined){recipe=await readPath(item.recipe,at+'.recipe');source=item.recipe;}
+   else if(item.recipeJson!==undefined){recipe=structuredClone(item.recipeJson);source='inline recipe';}
+   else{const b=await base(item.base);recipe=b.recipe;defs=b.defs;defsAt=b.defsAt;source='base '+item.base;}
+   if(!isObject(recipe))fail('ARGUMENT',at,'A recipe is a JSON object.');
+   if(item.defineKnobs!==undefined){
+    if(defs!==undefined)for(const k of Object.keys(item.defineKnobs))if(k in defs)fail('KNOB_NAME',at+'.defineKnobs.'+k,`The base already defines knob ${k}.`);
+    defs={...defs,...item.defineKnobs};defsAt=at+'.defineKnobs';
+   }
+   if(item.knobs!==undefined){
+    recipe=applyKnobs(recipe,item.knobs,defs).recipe;
+    recipe.name=name; // a variant is its own asset
+   }else if(item.defineKnobs!==undefined)fail('ARGUMENT',at+'.knobs','defineKnobs needs knobs values to apply.');
+   if(!itemName.test(name))fail('SET_NAME',at+'.name',`Name ${JSON.stringify(name)} is not a safe file name. Use letters, digits, - and _ (at most 64), starting with a letter or digit.`);
+   if(taken.has(name.toLowerCase()))fail('SET_NAME',at+'.name',`Another item is already named ${name}. Give each item its own name.`);
+   taken.add(name.toLowerCase());
+   const asset=await buildAsync(recipe,{strict:!!a.strict,instancing:a.instancing?'auto':'off'}),r=asset.report;
+   const written=[];
+   if(out){
+    const put=async (file,data)=>{await root.writeNew(join(out,file),data,'$args.out');written.push(root.show(join(out,file)));};
+    await put(name+'.glb',asset.glb);
+    if(item.recipe===undefined||item.knobs!==undefined)await put(name+'.json',JSON.stringify(recipe,null,2)+'\n');
+   }
+   keys.set(i,geometryKey(readRasterScene(asset.glb),createHash));
+   rows.push({index:i,name,ok:true,source,...(out?{files:written}:{}),triangles:r.triangles,bounds:roundBounds(r.bounds),grounded:Math.abs(r.bounds.min[1])<=1e-3,
+    materials:glbMaterials(asset.glb),diagnostics:diagWarnings(r.diagnostics),_recipe:recipe,_glb:asset.glb});
+  }catch(e){
+   const diagnostics=errorDiagnostics(e).map(d=>({...d,path:d.path.replace(/^\$values/,at+'.knobs').replace(/^\$revise\.knobs/,defsAt)}));
+   rows.push({index:i,...(name!==undefined?{name}:{}),ok:false,...(source?{source}:{}),diagnostics});
+  }
+ }
+ // Set checks: each failing item is one warning at its item path.
+ const warnings=[],built=rows.filter(r=>r.ok),checked=['compile',...(out?['glb-export']:[]),'set-duplicates'];
+ const warn=(code,i,message)=>warnings.push({code,path:'$args.items.'+i,message});
+ for(const r of built)for(const d of r.diagnostics)warn(d.code,r.index,`${r.name}: ${d.message} (recipe ${d.path})`);
+ const shapes=new Map(),names=new Map();
+ for(const r of built){
+  const k=keys.get(r.index);if(shapes.has(k))warn('SET_DUPLICATE',r.index,`${r.name} has the same geometry as ${shapes.get(k).name} (item ${shapes.get(k).index}): the same model under another name.`);else shapes.set(k,r);
+  const n=r._recipe.name;if(typeof n==='string'&&names.has(n))warn('SET_DUPLICATE_NAME',r.index,`${r.name} has the recipe name ${JSON.stringify(n)}, as ${names.get(n).name} (item ${names.get(n).index}) does. Give each recipe its own name.`);else names.set(n,r);
+ }
+ if(c.palette!==undefined){
+  checked.push('set-palette');
+  for(const r of built){
+   const own=isObject(r._recipe.palette)?r._recipe.palette:{};
+   const extra=Object.keys(own).filter(k=>!(k in c.palette)),changed=Object.keys(own).filter(k=>k in c.palette&&!sameValue(own[k],c.palette[k]));
+   const missing=c.exactPalette?Object.keys(c.palette).filter(k=>!(k in own)):[];
+   const parts=[...(extra.length?['adds '+extra.join(', ')]:[]),...(changed.length?['changes '+changed.join(', ')]:[]),...(missing.length?['lacks '+missing.join(', ')]:[])];
+   if(parts.length)warn('SET_PALETTE',r.index,`${r.name} ${parts.join('; ')} against the shared palette.`);
+  }
+ }
+ const total=built.reduce((n,r)=>n+r.triangles,0);
+ if(c.maxTriangles!==undefined||c.totalTriangles!==undefined){
+  checked.push('set-budget');
+  if(c.maxTriangles!==undefined)for(const r of built)if(r.triangles>c.maxTriangles)warn('SET_OVER_BUDGET',r.index,`${r.name} has ${r.triangles} triangles; the limit is ${c.maxTriangles}.`);
+  if(c.totalTriangles!==undefined&&total>c.totalTriangles)warnings.push({code:'SET_TOTAL_OVER_BUDGET',path:'$args.checks.totalTriangles',message:`The set has ${total} triangles; the limit is ${c.totalTriangles}.`});
+ }
+ if(c.maxSize!==undefined){
+  checked.push('set-size');
+  for(const r of built){const s=r.bounds.size;if(s.some(x=>x>c.maxSize+1e-6))warn('SET_TOO_LARGE',r.index,`${r.name} measures ${s.join(' x ')} m; the limit is ${c.maxSize} m on every axis.`);}
+ }
+ if(c.grounded!==false){
+  checked.push('set-grounded');
+  for(const r of built)if(!r.grounded)warn('SET_NOT_GROUNDED',r.index,`${r.name} has its lowest point at y ${r.bounds.min[1]}, not 0. Add "ground": true to the recipe or move its parts.`);
+ }
+ const failed=rows.filter(r=>!r.ok);
+ let sheet;
+ if(a.preview&&built.length)sheet=await setSheet(built.map(r=>({id:r.name,glb:r._glb})),{});
+ const items=rows.map(({_recipe,_glb,...r})=>r);
+ const value=envelope({ok:!failed.length&&!(a.strict&&warnings.length),checked:[...checked,...(a.strict?['strict']:[])],
+  unchecked:[{...LOOK,enable:a.preview?'Look at the attached set sheet.':'Call preview with set (the output directory) and look at the sheet.'}],warnings,
+  ...(out?{output:root.show(out)}:{}),summary:{items:rows.length,built:built.length,failed:failed.length,triangles:total,warnings:warnings.length},items,
+  ...(sheet?{sheet:sheet.value.sheet}:{})});
+ const counts=Object.entries(warnings.reduce((m,w)=>({...m,[w.code]:(m[w.code]??0)+1}),{})).map(([k,n])=>k+(n>1?' x'+n:''));
+ const text=`Built ${built.length} of ${rows.length} items${out?' into '+root.show(out):' (dry run: nothing written)'}, ${total} triangles in all.`+
+  (failed.length?` Failed: ${failed.map(r=>(r.name??'item '+r.index)+' ('+r.diagnostics[0].code+')').join(', ')}.`:'')+
+  ` Set checks: ${checked.filter(k=>k.startsWith('set-')).map(k=>k.slice(4)).join(', ')}`+(warnings.length?`; warnings: ${counts.join(', ')}.`:'; no warnings.')+
+  (sheet?' '+sheet.text:'');
+ return {value,content:[{type:'text',text},...(sheet?[sheet.image]:[])]};
+}
+
 const CHECKS=['revision-check','mesh-clearance','route-clearance','lod-review','palette-audit'];
 async function runCheck(root,a){
  const need=(keys,why)=>{for(const k of keys)if(a[k]===undefined)fail('ARGUMENT','$args.'+k,`${a.kind} needs ${keys.join(' and ')}. ${why}`);};
@@ -413,12 +592,12 @@ const ENGINE_PARAM={type:'string',enum:['godot','unity','unreal','three'],descri
 const outDir='A new directory for the files, relative to the server root. It must not exist yet: outputs never overwrite. Use a fresh name each call (build-1, build-2, ...).';
 export const TOOLS=[
  {name:'docs',title:'Read MeshMint guides',
-  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, sweep, loft, branch, solid, mesh, group, use, socket, collider, scatter, fracture, attach) or a recipe key (palette, budget, clips) gives the exact fields. Topic "operators" explains sweep, scatter, fracture, attach, branch and loft, which compose cables, rails, rivets, rocks, ruins, accessories, trees, roots, hulls and limbs from a few general nodes. Topic "revise" explains knobs and constraint-aware revision. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
-  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, operators, agents, revise, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
+  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, sweep, loft, branch, solid, mesh, group, use, socket, collider, scatter, fracture, attach) or a recipe key (palette, budget, clips) gives the exact fields. Topic "operators" explains sweep, scatter, fracture, attach, branch and loft, which compose cables, rails, rivets, rocks, ruins, accessories, trees, roots, hulls and limbs from a few general nodes. Topic "revise" explains knobs and constraint-aware revision. Topic "sets" explains build_set and the set sheet for many related assets. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
+  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, operators, agents, revise, sets, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
    entry:{type:'string',description:'With topic "schema": a node kind or recipe key.'}},additionalProperties:false},
   annotations:{readOnlyHint:true,openWorldHint:false},run:(root,a)=>docs(a)},
  {name:'inspect',title:'Compile a recipe and report',
-  description:'Compile a recipe without writing any file and return its report: triangle count, materials, bytes, overall bounds in meters, per-part triangles and bounds, sockets, colliders and diagnostics (budget overruns are warnings, or errors with strict). With part, list that part\'s named faces (ids, normals, areas) for a face patch; add face for one face in full. Use it to validate an edit quickly, to find part ids, and to measure before changing sizes. Recipe errors come back as isError with code and JSON path.',
+  description:'Compile a recipe without writing any file and return its report: triangle count, materials, bytes, overall bounds in meters, per-part triangles and bounds, sockets, colliders and diagnostics (budget overruns are warnings, or errors with strict). With part, list that part\'s named faces (ids, normals, areas) for a face patch; add face for one face in full. Use it to validate an edit quickly, to find part ids, and to measure before changing sizes; for many recipes at once, call build_set without out. Recipe errors come back as isError with code and JSON path.',
   inputSchema:{type:'object',properties:{...recipeProps,strict:boolean('Turn budget and other warnings into errors.'),
    part:{type:'string',description:'Part id whose named faces to list.'},face:{type:'string',description:'One face id of that part.'}},additionalProperties:false},
   annotations:{readOnlyHint:true,openWorldHint:false},run:inspect},
@@ -428,10 +607,32 @@ export const TOOLS=[
    strict:boolean('Fail on budget overruns and other warnings instead of reporting them.'),instancing:boolean('Export repeated parts with EXT_mesh_gpu_instancing (needs engine support).'),
    engine:ENGINE_PARAM},required:['out'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:build},
+ {name:'build_set',title:'Build and check a set of assets',
+  description:'Build up to 64 related assets in one call and check them as a set. Each item is a recipe path, an inline recipe, or a base (from bases) with knobs values, so "30 crates of different sizes" is one call: give the base recipe once with knobs (its own knobs block, or defineKnobs like revise\'s request.knobs) and list {"name":"crate-07","base":"crate","knobs":{"width":0.8}} per item. out (a new directory) gets <name>.glb per item, plus <name>.json for inline and knob items (a knob variant\'s recipe name becomes its item name). Without out nothing is written: a dry run that inspects and checks the set. Returns per item ok, triangles, bounds, grounded, materials and diagnostics; one bad item is reported and the rest still build (the set is then ok false). Set checks, each failing item a warning at its item path: same geometry under different names (SET_DUPLICATE), recipe names (SET_DUPLICATE_NAME), checks.palette (only the shared palette; exactPalette for exactly it), checks.maxTriangles per item and totalTriangles, checks.maxSize in meters, and grounded (lowest point at y 0; on unless checks.grounded is false). preview true returns the set sheet in the same call. Fix the items that warn and build to a new out.',
+  inputSchema:{type:'object',properties:{
+   items:{type:'array',minItems:1,maxItems:SET_MAX,description:'The assets, one per item: {name?, recipe | recipeJson | base, knobs?, defineKnobs?}.',items:{type:'object',properties:{
+    name:{type:'string',description:'File name for this item (letters, digits, - and _). Default: the recipe file stem or recipe name; base and knob items add their item number.'},
+    recipe:{type:'string',description:'Path to a recipe JSON file.'},recipeJson:{type:'object',description:'An inline recipe.'},
+    base:{type:'string',description:'Name of an entry in bases.'},
+    knobs:{type:'object',description:'Knob values to write into the recipe, by knob name: {"width":0.8,"height":0.5}.'},
+    defineKnobs:{type:'object',description:'Extra knob definitions for a recipe without them, as in revise: {"width":{"range":[0.4,1.2],"bind":[{"part":"body","field":"size.0"}]}}.'}},additionalProperties:false}},
+   bases:{type:'object',description:'Recipes that items share by name: {"crate":{"recipe":"crate.json"} or {"recipeJson":{...}}, each with optional defineKnobs}.'},
+   out:{type:'string',description:'New directory for the GLBs and recipes. Leave it out for a dry run.'},
+   checks:{type:'object',properties:{palette:{type:'object',description:'The shared palette: every item may use only these entries, with these values.'},
+    exactPalette:boolean('Every item must declare exactly the shared palette.'),
+    maxTriangles:{type:'integer',minimum:1,description:'Triangle limit per item.'},totalTriangles:{type:'integer',minimum:1,description:'Triangle limit for the whole set.'},
+    maxSize:{type:'number',minimum:0.001,description:'Largest size in meters on any axis.'},grounded:boolean('Check that every item stands on y 0 (default true).')},
+    additionalProperties:false,description:'Set-level checks; each failing item is a warning at its item path.'},
+   preview:boolean('Also return the set sheet: one labeled iso thumbnail per built item.'),
+   strict:boolean('Fail items on budget overruns, and make any set warning ok false.'),instancing:boolean('Export repeated parts with EXT_mesh_gpu_instancing (needs engine support).')},
+   required:['items'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},run:buildSet},
  {name:'preview',title:'See the asset',
-  description:'Render lit PNG views of a recipe or GLB on the CPU (no browser) and return a labeled contact sheet as an image you can see, plus a JSON report: per-view camera, pixels per meter and covered pixels, and warnings such as PREVIEW_EMPTY. Default views are iso, front, right and top at 256 px each. Call it after every build or edit and look at the image: a passing report can still describe the wrong shape. Use orbit 8 to see all around (LODs, back-side defects), toon and outline for a cel look. Give out (a new directory) to also save the PNGs.',
+  description:'Render lit PNG views of a recipe or GLB on the CPU (no browser) and return a labeled contact sheet as an image you can see, plus a JSON report: per-view camera, pixels per meter and covered pixels, and warnings such as PREVIEW_EMPTY. Default views are iso, front, right and top at 256 px each. Call it after every build or edit and look at the image: a passing report can still describe the wrong shape. Use orbit 8 to see all around (LODs, back-side defects), toon and outline for a cel look. Give out (a new directory) to also save the PNGs. For a set of assets, give set instead (recipes, GLBs or a build_set output directory): one labeled grid with one iso thumbnail per item, at one shared scale so sizes compare, sized to stay small (about 25 KB of base64 for 30 props).',
   inputSchema:{type:'object',properties:{...recipeProps,glb:{type:'string',description:'Path to a GLB to render instead of a recipe.'},
-   views:{type:'array',items:{type:'string',enum:['front','back','left','right','top','iso']},minItems:1,maxItems:6,description:'Named views. front looks along -Z at the +Z side.'},
+   set:{type:'array',items:{type:'string'},minItems:1,maxItems:SET_MAX,description:'Instead of one asset: recipe paths, GLB paths or directories (every .glb inside, such as a build_set output), drawn as one labeled grid of thumbnails, up to 64 items. size is then the thumbnail size (default by count: 96 px for 13-36 items).'},
+   frame:{type:'string',enum:['shared','each'],description:'With set: shared (default) draws every item at one scale so sizes compare; each fills every cell.'},
+   views:{type:'array',items:{type:'string',enum:['front','back','left','right','top','iso']},minItems:1,maxItems:6,description:'Named views. front looks along -Z at the +Z side. With set, one view (default iso).'},
    orbit:{type:'integer',minimum:1,maximum:36,description:'Add N turns evenly spaced around Y, starting at the front. Without views, only the turns are drawn.'},
    elevation:{type:'number',minimum:-89,maximum:89,description:'Degrees above the horizon for orbit turns, default 30.'},
    size:{type:'integer',minimum:16,maximum:1024,description:'Pixels per square view, default 256. Larger sizes make larger images.'},
@@ -492,7 +693,7 @@ async function callTool(root,params){
  }
 }
 
-const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
+const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. For a set of related assets, build_set builds and checks them in one call and preview with set shows them on one sheet. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
 
 export async function handle(root,msg,version){
  if(isObject(msg)&&msg.method===undefined&&('result' in msg||'error' in msg))return undefined; // a reply to nothing we asked

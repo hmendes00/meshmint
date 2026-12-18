@@ -79,7 +79,7 @@ test('handshake negotiates the protocol version and answers ping',async()=>{
 
 test('tools/list: a small tool set, each with a description and a valid input schema',async()=>{
  const {tools}=(await server.request('tools/list')).result;
- assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','preview','patch','lod','check','revise']);
+ assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','build_set','preview','patch','lod','check','revise']);
  const types=['object','array','string','number','integer','boolean'];
  const walk=(s,path)=>{
   if(s.type!==undefined)assert.ok(types.includes(s.type),path+' type');
@@ -257,6 +257,142 @@ test('revise searches knobs in one call: the new recipe, the limiting check and 
  refused(await server.call('revise',{recipe:'kit-door.json',request:{change:[{knob:'nope',toward:'+'}]}}),'KNOB_UNKNOWN');
  refused(await server.call('revise',{recipe:'kit-door.json'}),'ARGUMENT');
  assert.match((await server.call('docs',{topic:'revise'})).content[0].text,/knobs/);
+});
+
+// A crate whose width and height are knobs; the band follows the body.
+const crate={name:'crate',ground:true,palette:{wood:'#7a5a3c',iron:'#3f4245'},parts:[
+ {id:'body',shape:'box',size:[.6,.5,.6],material:'wood'},{id:'band',shape:'box',size:[.62,.06,.62],at:[0,0,0],material:'iron'}],
+ knobs:{width:{range:[.3,1.5],step:.01,bind:[{part:'body',field:'size.0'},{part:'band',field:'size.0',offset:.02}]},
+  height:{range:[.2,1.5],step:.01,bind:[{part:'body',field:'size.1'}]}}};
+
+test('build_set: 30 crates of different sizes from one knobbed recipe in one call',async()=>{
+ const items=Array.from({length:30},(_,i)=>({name:'crate-'+String(i+1).padStart(2,'0'),base:'crate',knobs:{width:+(.4+.03*i).toFixed(2),height:+(.3+.02*(i%10)).toFixed(2)}}));
+ const r=await server.call('build_set',{bases:{crate:{recipeJson:crate}},items,out:'crates-1',checks:{palette:crate.palette,exactPalette:true,maxTriangles:600,totalTriangles:720,maxSize:2}});
+ const v=structured(r);
+ assert.equal(v.ok,true);assert.deepEqual(v.warnings,[]);
+ assert.deepEqual(v.summary,{items:30,built:30,failed:0,triangles:720,warnings:0});
+ assert.deepEqual(v.checked,['compile','glb-export','set-duplicates','set-palette','set-budget','set-size','set-grounded']);
+ assert.match(r.content[0].text,/Built 30 of 30 items into crates-1/);
+ const files=(await readdir(join(root,'crates-1'))).sort();
+ assert.equal(files.length,60);assert.ok(files.includes('crate-07.glb')&&files.includes('crate-07.json'));
+ const seventh=v.items[6];
+ assert.deepEqual(seventh.files,['crates-1/crate-07.glb','crates-1/crate-07.json']);
+ assert.deepEqual([seventh.ok,seventh.triangles,seventh.grounded,seventh.source],[true,24,true,'base crate']);
+ assert.deepEqual(seventh.materials,['wood','iron']);assert.deepEqual(seventh.bounds.size,[.6,.42,.62]);
+ // The knob values are written into the saved recipe, which carries the item name and rebuilds the same GLB.
+ const saved=JSON.parse(await readFile(join(root,'crates-1','crate-07.json'),'utf8'));
+ assert.equal(saved.name,'crate-07');assert.deepEqual(saved.parts[0].size,[.58,.42,.6]);assert.equal(saved.parts[1].size[0],.6);
+ const again=structured(await server.call('build',{recipe:'crates-1/crate-07.json',out:'crate-07.glb'}));
+ assert.deepEqual(await readFile(join(root,again.output)),await readFile(join(root,'crates-1','crate-07.glb')));
+ // A dry run without out checks the same set and writes nothing.
+ const before=(await readdir(root)).sort();
+ const dry=structured(await server.call('build_set',{bases:{crate:{recipeJson:crate}},items:items.slice(0,3)}));
+ assert.equal(dry.ok,true);assert.equal(dry.items[0].files,undefined);assert.ok(!dry.checked.includes('glb-export'));
+ assert.deepEqual((await readdir(root)).sort(),before);
+ const guide=(await server.call('docs',{topic:'sets'})).content[0].text;
+ assert.match(guide,/^# Build a set of assets in one call/);assert.match(guide,/SET_DUPLICATE/);assert.doesNotMatch(guide,/use the tools instead of the CLI/);
+ assert.match((await server.call('docs',{})).content[0].text,/- sets:/);
+});
+
+test('build_set: one broken item is reported and the rest still build; the set is ok false',async()=>{
+ const bad={...crate,name:'bad',knobs:undefined,parts:[{...crate.parts[0],size:[1,-1,1]}]};
+ const r=await server.call('build_set',{bases:{crate:{recipeJson:{...crate,knobs:undefined}}},out:'mixed-1',items:[
+  {recipe:'lantern.json'},{recipeJson:{...crate,name:'Big Crate'}},{base:'crate',knobs:{tall:1.2},defineKnobs:{tall:{range:[.2,2],bind:[{part:'body',field:'size.1'}]}}},
+  {name:'broken',recipeJson:bad},{base:'nope'},{name:'x',recipe:'lantern.json',recipeJson:crate},{name:'lantern',recipeJson:crate},{base:'crate',knobs:{width:9}}]});
+ assert.equal(r.isError,true);
+ const v=structured(r);
+ assert.equal(v.ok,false);assert.deepEqual(v.summary,{items:8,built:3,failed:5,triangles:444+24+24,warnings:v.warnings.length});
+ assert.deepEqual(v.items.map(x=>[x.name,x.ok]),[['lantern',true],['big-crate',true],['crate-3',true],['broken',false],['nope-5',false],['x',false],['lantern',false],['crate-8',false]]);
+ assert.deepEqual(v.items[0].files,['mixed-1/lantern.glb']); // a recipe file is not copied
+ assert.deepEqual(v.items[1].files,['mixed-1/big-crate.glb','mixed-1/big-crate.json']);
+ assert.equal(v.items[2].bounds.size[1],1.2);assert.equal(v.items[2].source,'base crate');
+ const code=i=>[v.items[i].diagnostics[0].code,v.items[i].diagnostics[0].path];
+ assert.deepEqual(code(3),['NUMBER','$.parts.0.size.1']);
+ assert.deepEqual(code(4),['SET_BASE','$args.bases.nope']);
+ assert.deepEqual(code(5),['ARGUMENT','$args.items.5']);
+ assert.deepEqual(code(6),['SET_NAME','$args.items.6.name']);
+ assert.equal(code(7)[0],'KNOB_UNKNOWN');assert.equal(code(7)[1],'$args.items.7.knobs.width');
+ assert.match(r.content[0].text,/Failed: broken \(NUMBER\)/);
+ assert.deepEqual((await readdir(join(root,'mixed-1'))).sort(),['big-crate.glb','big-crate.json','crate-3.glb','crate-3.json','lantern.glb']);
+});
+
+test('build_set: duplicate geometry under different names is a warning at the item path',async()=>{
+ const moved={...crate,name:'crate-b',palette:{...crate.palette,wood:'#000000'},at:undefined,parts:[{...crate.parts[1],at:[2,0,1]},{...crate.parts[0],at:[2,0,1]}]};
+ const v=structured(await server.call('build_set',{items:[{name:'a',recipeJson:crate},{name:'b',recipeJson:moved},{name:'c',recipeJson:{...crate,name:'crate'},knobs:{width:.7}},{name:'d',recipeJson:crate}]}));
+ assert.equal(v.ok,true);
+ const dupes=v.warnings.filter(w=>w.code==='SET_DUPLICATE');
+ // Moved, recolored and reordered is still the same model; a knob variant is not.
+ assert.deepEqual(dupes.map(w=>w.path),['$args.items.1','$args.items.3']);
+ assert.match(dupes[0].message,/b has the same geometry as a \(item 0\)/);
+ assert.deepEqual(v.warnings.filter(w=>w.code==='SET_DUPLICATE_NAME').map(w=>w.path),['$args.items.3']);
+ // strict turns set warnings into a failed set.
+ assert.equal(structured(await server.call('build_set',{items:[{name:'a',recipeJson:crate},{name:'d',recipeJson:crate}],strict:true})).ok,false);
+});
+
+test('build_set: palette, budget, size and grounded warnings',async()=>{
+ const shared={wood:'#7a5a3c',iron:'#3f4245',rope:'#b59a6a'};
+ const floating={...crate,name:'float',ground:false,parts:crate.parts.map(p=>({...p,at:[0,.5,0]}))};
+ const v=structured(await server.call('build_set',{checks:{palette:shared,maxTriangles:100,totalTriangles:500,maxSize:1},items:[
+  {name:'ok',recipeJson:crate},{name:'extra',recipeJson:{...crate,name:'e',palette:{...crate.palette,gold:'#ffd700'}}},
+  {name:'changed',recipeJson:{...crate,name:'c',palette:{...crate.palette,iron:'#000000'}}},{name:'float',recipeJson:floating},
+  {name:'tall',recipeJson:crate,knobs:{height:1.5}},{name:'lamp',recipe:'lantern.json'}]}));
+ const at=code=>v.warnings.filter(w=>w.code===code).map(w=>w.path);
+ assert.deepEqual(at('SET_PALETTE'),['$args.items.1','$args.items.2','$args.items.5']);
+ assert.match(v.warnings.find(w=>w.code==='SET_PALETTE'&&w.path==='$args.items.1').message,/adds gold/);
+ assert.match(v.warnings.find(w=>w.code==='SET_PALETTE'&&w.path==='$args.items.2').message,/changes iron/);
+ assert.deepEqual(at('SET_NOT_GROUNDED'),['$args.items.3']);
+ assert.deepEqual(at('SET_OVER_BUDGET'),['$args.items.5']);
+ assert.deepEqual(at('SET_TOO_LARGE'),['$args.items.4','$args.items.5']);
+ assert.deepEqual(at('SET_TOTAL_OVER_BUDGET'),['$args.checks.totalTriangles']);
+ assert.equal(v.items[3].grounded,false);assert.equal(v.ok,true);
+ // exactPalette also flags entries an item lacks; grounded false skips the floor check.
+ const exact=structured(await server.call('build_set',{checks:{palette:shared,exactPalette:true,grounded:false},items:[{name:'ok',recipeJson:crate},{name:'float',recipeJson:floating}]}));
+ assert.deepEqual(exact.warnings.filter(w=>w.code==='SET_PALETTE').map(w=>w.path),['$args.items.0','$args.items.1']);
+ assert.match(exact.warnings.find(w=>w.code==='SET_PALETTE').message,/lacks rope/);assert.ok(!exact.checked.includes('set-grounded'));
+});
+
+test('preview with set: one labeled grid image of the set, small enough to return inline',async()=>{
+ const r=await server.call('preview',{set:['crates-1']});
+ const v=structured(r),image=r.content.find(c=>c.type==='image'),png=decodePng(Buffer.from(image.data,'base64'));
+ assert.equal(v.input,'set');assert.equal(v.items.length,30);assert.equal(v.frame,'shared');assert.equal(v.view,'iso');
+ assert.deepEqual([v.sheet.columns,v.sheet.rows,v.sheet.cell],[6,5,96]);
+ assert.deepEqual([png.width,png.height],[6*96+7*2,5*96+6*2]);assert.deepEqual([v.sheet.width,v.sheet.height],[png.width,png.height]);
+ assert.equal(v.sheet.base64Bytes,image.data.length);assert.ok(image.data.length<150_000,'set sheet stays small: '+image.data.length);
+ assert.deepEqual(v.sheet.order.slice(0,2),['crate-01','crate-02']);
+ assert.equal(new Set(v.items.map(x=>x.pixelsPerMeter)).size,1);
+ assert.ok(v.items.every(x=>x.foreground.pixels>100));
+ assert.match(r.content[0].text,/6 columns x 5 rows/);
+ // Recipes and GLBs mix; a recipe that does not build is skipped with a warning; out saves the sheet.
+ await writeFile(join(root,'broken.json'),JSON.stringify({name:'b',palette:{a:'#ffffff'},parts:[{id:'p',shape:'box',size:[1,-1,1],material:'a'}]}));
+ const m=structured(await server.call('preview',{set:['lantern.json','crates-1/crate-01.glb','broken.json'],frame:'each',views:['front'],out:'set-look-1'}));
+ assert.deepEqual(m.sheet.order,['lantern','crate-01']);assert.equal(m.view,'front');
+ assert.deepEqual(m.warnings.map(w=>[w.code,w.path]),[['PREVIEW_SET_SKIPPED','$args.set.2']]);
+ assert.deepEqual((await readdir(join(root,'set-look-1'))).sort(),['report.json','sheet.png']);
+ refused(await server.call('preview',{set:['lantern.json'],orbit:4}),'ARGUMENT');
+ refused(await server.call('preview',{set:['lantern.json'],views:['iso','front']}),'ARGUMENT');
+ refused(await server.call('preview',{recipe:'lantern.json',frame:'each'}),'ARGUMENT');
+ // build_set can return the same sheet in its own call.
+ const b=await server.call('build_set',{items:[{name:'a',recipeJson:crate},{name:'b',recipeJson:crate,knobs:{width:1}}],preview:true});
+ assert.equal(decodePng(Buffer.from(b.content.find(c=>c.type==='image').data,'base64')).width,structured(b).sheet.width);
+});
+
+test('build_set and set previews keep to the root and never overwrite',async()=>{
+ const one=[{name:'a',recipeJson:crate}];
+ refused(await server.call('build_set',{items:one,out:'../escaped'}),'PATH_OUTSIDE_ROOT');
+ refused(await server.call('build_set',{items:one,out:'link/escaped'}),'PATH_OUTSIDE_ROOT');
+ assert.deepEqual(await readdir(outside),['secret.json']);
+ const before=await readFile(join(root,'crates-1','crate-01.glb'));
+ const d=refused(await server.call('build_set',{items:one,out:'crates-1'}),'OUTPUT_EXISTS');assert.match(d.message,/new directory/);
+ assert.deepEqual(await readFile(join(root,'crates-1','crate-01.glb')),before);
+ refused(await server.call('build_set',{items:one,out:'set.glb'}),'ARGUMENT');
+ // A recipe path outside the root fails that item only.
+ const v=structured(await server.call('build_set',{items:[{recipe:'link/secret.json'},{name:'a',recipeJson:crate}],out:'safe-1'}));
+ assert.deepEqual(v.items.map(x=>x.ok),[false,true]);assert.equal(v.items[0].diagnostics[0].code,'PATH_OUTSIDE_ROOT');
+ assert.deepEqual(await readdir(join(root,'safe-1')),['a.glb','a.json']);
+ for(const set of [['../x'],['link'],['link/secret.json']])refused(await server.call('preview',{set}),'PATH_OUTSIDE_ROOT');
+ refused(await server.call('preview',{set:['crates-1'],out:'set-look-1'}),'OUTPUT_EXISTS');
+ refused(await server.call('preview',{set:['missing']}),'NOT_FOUND');
+ refused(await server.call('build_set',{items:Array.from({length:65},()=>({recipeJson:crate}))}),'ARGUMENT');
 });
 
 test('protocol errors: unknown method, unknown tool, malformed JSON',async()=>{

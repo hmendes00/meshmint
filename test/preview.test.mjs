@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {decodePng,encodePng} from '../atlas/png.mjs';
-import {build,renderPreview,rasterize,readRasterScene} from '../dist/index.js';
+import {build,renderPreview,renderPreviewSet,rasterize,readRasterScene} from '../dist/index.js';
 
 const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
 const codec={encode:encodePng,decode:b=>decodePng(Buffer.from(b.buffer,b.byteOffset,b.byteLength))};
@@ -60,6 +60,21 @@ test('orbit gives evenly spaced turns at one shared scale, and outlines keep the
  assert.notDeepEqual(plain.rgba,inked.rgba);
  for(let i=3;i<plain.rgba.length;i+=4)assert.equal(plain.rgba[i],inked.rgba[i]);
  assert.throws(()=>renderPreview(glb,{views:['side']}),/List distinct views/);
+});
+
+test('a set sheet is one labeled grid at one shared scale, byte-identical across runs',()=>{
+ const items=[.4,.8,1.6].map((h,i)=>({id:'box-'+i,glb:build({...recipe([box('a',[.5,h,.5],[0,h/2,0])]),name:'b'+i}).glb}));
+ const a=renderPreviewSet(items,{size:48},codec),b=renderPreviewSet(items,{size:48},codec);
+ assert.deepEqual(a.sheet.png,b.sheet.png);assert.deepEqual(a.report,b.report);
+ assert.deepEqual([a.report.sheet.columns,a.report.sheet.rows,a.report.sheet.width,a.report.sheet.height],[2,2,2*48+3*2,2*48+3*2]);
+ assert.equal(decodePng(Buffer.from(a.sheet.png)).width,a.report.sheet.width);
+ // Shared: one scale, so the tallest box covers the most pixels; each: every box fills its cell.
+ assert.equal(new Set(a.report.items.map(x=>x.pixelsPerMeter)).size,1);
+ const px=a.report.items.map(x=>x.foreground.pixels);assert.ok(px[0]<px[1]&&px[1]<px[2],px.join());
+ const each=renderPreviewSet(items,{size:48,frame:'each',columns:3});
+ assert.equal(new Set(each.report.items.map(x=>x.pixelsPerMeter)).size,3);assert.equal(each.report.sheet.rows,1);
+ assert.throws(()=>renderPreviewSet(items,{view:'side'}),/Use one of/);
+ assert.throws(()=>renderPreviewSet([],{}),/1–64 items/);
 });
 
 test('preview CLI writes the views, the sheet and the report, and a GLB renders like its recipe',async t=>{

@@ -1,7 +1,7 @@
 # Use MeshMint from an agent through MCP
 
 `npx -y meshmint mcp` (or `node cli.mjs mcp` from an unzipped SDK) starts a Model Context Protocol server on stdio. An agent
-host such as Claude Code or Cursor launches it and gets eight tools: it can
+host such as Claude Code or Cursor launches it and gets nine tools: it can
 build, look at and check assets without reading the CLI docs first. The server
 has no dependencies, needs no browser and writes nothing but protocol messages
 to stdout (logs go to stderr).
@@ -51,7 +51,8 @@ it as topic `skill`.
 | `docs` | Read a guide (`skill`, `recipes`, `preview`, `lod-review`, ...) or the schema of one node kind (`schema` with `entry: "lathe"`). |
 | `inspect` | Compile a recipe without writing files: triangles, bounds, per-part sizes, sockets, colliders, diagnostics; with `part`, its named faces. |
 | `build` | Compile a recipe to a new directory (`model.glb`, `report.json`) or a new `.glb` path. With `engine` (`godot`, `unity`, `unreal`, `three`), colliders get that engine's names; see [engine export](ENGINES.md). |
-| `preview` | Render lit CPU views of a recipe or GLB and return the contact sheet as an image the agent sees inline. |
+| `build_set` | Build up to 64 related assets in one call: recipe paths, inline recipes, or one base recipe with knob values per item. Writes `<name>.glb` per item (plus `<name>.json` for inline and knob items) and checks the set: duplicate geometry, shared palette, triangle budgets, size and grounding. Without `out` it is a dry run. See [sets](SETS.md). |
+| `preview` | Render lit CPU views of a recipe or GLB and return the contact sheet as an image the agent sees inline. With `set` (recipes, GLBs or a `build_set` directory), one labeled grid of iso thumbnails for the whole set. |
 | `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
 | `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. With `engine`, also writes `model.glb` holding every level with switch distances (per-level `distance`), ready for that engine. |
 | `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU) or `palette-audit`. |
@@ -64,6 +65,10 @@ file the agent edits between calls; the recipe stays the source of truth.
 sheet of about 20 KB for the starter lantern. Use `orbit: 8` to see an asset
 from all sides, and `out` to also save the PNGs. See
 [the preview guide](PREVIEW.md) for what the renderer draws.
+
+For a set, `preview` with `set` draws one iso thumbnail per item at one shared
+scale: 96 px thumbnails for 13 to 36 items, so a 30-item sheet is 590 x 492 px
+and well under 150 KB of base64 (`sheet.base64Bytes` reports it).
 
 ## Results
 
@@ -80,6 +85,8 @@ the same codes the CLI and the library use (`NUMBER`, `UNKNOWN_KEY`,
   overwrite; choose a new name.
 - `NOT_FOUND`, `JSON`: an input file is missing or is not valid JSON.
 - `ARGUMENT`: a tool argument is missing, unknown or of the wrong type.
+- `SET_BASE`, `SET_NAME`: a `build_set` item names a missing base, or a name
+  that is unsafe or already taken. These fail only that item.
 
 Paths resolve against the root: `--root DIR`, or the directory the server
 starts in. Output directories are created with their parents.

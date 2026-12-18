@@ -8,6 +8,7 @@ Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install depen
 - examples/OPERATORS.md: composable operators: sweep (profile along a path), scatter (seeded Poisson-disk placement), fracture (seeded planar cuts into solid pieces), attach (seat an item on a face or by a ray)
 - schema.json and dist/index.d.ts: validation and API
 - examples/MCP.md: run `node cli.mjs mcp` to use MeshMint as MCP tools (build, preview with inline image, checks); mcp/SKILL.md: the agent skill
+- examples/SETS.md: `build_set` builds up to 64 related assets in one MCP call (recipe files, inline recipes, or one base recipe with knob values) with duplicate, palette, budget and ground checks; `preview` with `set` shows them on one labeled sheet
 - examples/NPC-PROFILE.md: reuse a cast style or audit finished sprites from another tool
 - examples/INK-NPC.md: sprite baking and playback
 - examples/LAYERED-ROOM.md and examples/ROOM-HANDOFF.md: room art, cameras, and export

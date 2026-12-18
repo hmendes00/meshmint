@@ -4,6 +4,40 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Batch MCP operations for sets of assets. See examples/SETS.md.
+
+### MCP (additive)
+- New tool `build_set` (the server now lists nine tools; `build_set` comes
+  after `build`). Up to 64 items, each a recipe path, an inline recipe or a
+  base from `bases` with `knobs` values (and optional `defineKnobs`, as in
+  `revise`). Writes `<name>.glb` per item, plus `<name>.json` for inline and
+  knob items, to a new `out` directory; without `out` it writes nothing.
+  Reports per item `ok`, `name`, `source`, `files`, `triangles`, `bounds`,
+  `grounded`, `materials`, `diagnostics`, plus `summary`. A failing item
+  does not stop the others and makes the set `ok: false`.
+- Set warnings, each at `$args.items.N`: `SET_DUPLICATE`,
+  `SET_DUPLICATE_NAME`, `SET_PALETTE`, `SET_OVER_BUDGET`, `SET_TOO_LARGE`,
+  `SET_NOT_GROUNDED`; `SET_TOTAL_OVER_BUDGET` at
+  `$args.checks.totalTriangles`. `checked` gains `set-duplicates`,
+  `set-palette`, `set-budget`, `set-size` and `set-grounded`.
+- New per-item error codes: `SET_BASE` (unknown or invalid base) and
+  `SET_NAME` (unsafe or repeated item name).
+- `preview` takes `set` (recipe paths, GLB paths or directories of GLBs) and
+  `frame` (`shared` or `each`): one labeled grid of thumbnails returned as
+  one image, with `input: "set"`, `items`, `sources` and
+  `sheet.bytes`/`sheet.base64Bytes` in the report. A recipe in the set that
+  does not build is skipped with the warning `PREVIEW_SET_SKIPPED`. Calls
+  without `set` are unchanged.
+- `docs`: new topic `sets`. The `inspect`, `docs` and server instructions
+  text mention the new tool.
+
+### Library (additive)
+- New export `renderPreviewSet(items, options, codec)` with types
+  `PreviewSetItem` and `PreviewSetOptions`. `renderPreview` output is
+  unchanged.
+
 ## 0.90.0
 
 Composable operators, stage 2: `branch` and `loft`. See examples/OPERATORS.md.

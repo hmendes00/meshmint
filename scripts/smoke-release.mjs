@@ -1,5 +1,5 @@
 /** This test runs inside the unpacked SDK with Node only. */
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -197,23 +197,35 @@ try{
 
  // MCP: handshake, tool list and tool calls over stdio on the packaged server; stdout carries only JSON-RPC.
  await writeFile(join(cwd,'mcp-lantern.json'),await readFile(sample));
+ const mcpBox={name:'box',ground:true,palette:{a:'#8a5a32'},parts:[{id:'b',shape:'box',size:[1,.5,.6],material:'a'}]};
  const rpc=(id,method,params)=>JSON.stringify({jsonrpc:'2.0',id,method,...(params?{params}:{})});
  const served=spawnSync(process.execPath,[join(root,'cli.mjs'),'mcp'],{cwd,encoding:'utf8',timeout:25000,env:{...process.env,NODE_PATH:'',NODE_OPTIONS:''},
   input:[rpc(1,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'smoke',version:'1'}}),JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),
    rpc(2,'tools/list'),rpc(3,'tools/call',{name:'build',arguments:{recipe:'mcp-lantern.json',out:'mcp-build',strict:true}}),
    rpc(4,'tools/call',{name:'preview',arguments:{glb:'lantern-build/model.glb',size:64}}),rpc(5,'tools/call',{name:'docs',arguments:{topic:'skill'}}),
-   rpc(6,'tools/call',{name:'inspect',arguments:{recipe:'../outside.json'}})].join('\n')+'\n'});
+   rpc(6,'tools/call',{name:'inspect',arguments:{recipe:'../outside.json'}}),
+   // A set in one call: a recipe file, an inline recipe and knob variants of one base, then one sheet of the output directory.
+   rpc(7,'tools/call',{name:'build_set',arguments:{out:'mcp-set',checks:{maxTriangles:600},bases:{box:{recipeJson:mcpBox,defineKnobs:{w:{range:[.2,2],bind:[{part:'b',field:'size.0'}]}}}},
+    items:[{recipe:'mcp-lantern.json'},{name:'box',recipeJson:mcpBox},...[.5,1,1.3].map(w=>({base:'box',knobs:{w}})),{name:'broken',recipeJson:{...mcpBox,parts:[]}}]}}),
+   rpc(8,'tools/call',{name:'preview',arguments:{set:['mcp-set']}})].join('\n')+'\n'});
  assert.equal(served.status,0,served.stderr);
  const replies=new Map(served.stdout.trim().split('\n').map(l=>{const m=JSON.parse(l);return [m.id,m];}));
- assert.equal(replies.size,6);
+ assert.equal(replies.size,8);
  assert.equal(replies.get(1).result.protocolVersion,'2025-06-18');assert.equal(replies.get(1).result.serverInfo.version,pkg.version);
- assert.equal(replies.get(2).result.tools.length,8);
+ assert.equal(replies.get(2).result.tools.length,9);
  assert.equal(replies.get(3).result.isError,false);assert.equal(replies.get(3).result.structuredContent.triangles,444);
  assert.equal((await readFile(join(cwd,'mcp-build','model.glb'))).toString('ascii',0,4),'glTF');
  const seen=replies.get(4).result.content.find(c=>c.type==='image');
  assert.equal(decodePng(Buffer.from(seen.data,'base64')).width,replies.get(4).result.structuredContent.sheet.width);
  assert.match(replies.get(5).result.content[0].text,/name: meshmint/);
  assert.equal(replies.get(6).result.structuredContent.diagnostics[0].code,'PATH_OUTSIDE_ROOT');
+ const set=replies.get(7).result.structuredContent;
+ assert.ok(!set.ok&&set.summary.built===5&&set.summary.failed===1,JSON.stringify(set.summary));
+ assert.deepEqual(set.items.map(i=>i.name),['mcp-lantern','box','box-3','box-4','box-5','broken']);
+ assert.deepEqual(set.warnings.map(w=>[w.code,w.path]),[['SET_DUPLICATE','$args.items.3']]);
+ assert.equal((await readdir(join(cwd,'mcp-set'))).length,9);
+ const setSheet=replies.get(8).result,grid=decodePng(Buffer.from(setSheet.content.find(c=>c.type==='image').data,'base64'));
+ assert.deepEqual([grid.width,grid.height],[3*128+4*2,2*128+3*2]);assert.deepEqual(setSheet.structuredContent.sheet.order,['box-3','box-4','box-5','box','mcp-lantern']);
 
  // Constraint-aware revision: the shipped kit door widens as far as its triangle budget allows, sockets and floor fixed.
  const revised=JSON.parse(cli('revise',join(root,'examples','kit-door.json'),join(root,'examples','kit-door-revise.json'),'kit-door-wider','--preview'));
@@ -398,5 +410,5 @@ try{
  assert.equal(typeof (await import('../engines/three/meshmint-three.mjs')).applyMeshMint,'function');
  for(const f of ['engines/unity/Editor/MeshMintImporter.cs','engines/unreal/README.md','examples/ENGINES.md'])assert.ok((await readFile(join(root,f))).length>500);
  for(const entry of ['INK-NPC.md','ROOM-HANDOFF.md']) assert.ok((await readFile(join(root,'examples',entry))).length>100);
- console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','cpu-preview','mcp-stdio-tools','constraint-aware-revise','cpu-lod-review','engine-export-presets','composable-operators','branch-and-loft-operators','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
+ console.log(JSON.stringify({ok:true,version:pkg.version,node:process.version,smoke:['cold-cli','strict-glb','cpu-preview','mcp-stdio-tools','mcp-build-set-and-sheet','constraint-aware-revise','cpu-lod-review','engine-export-presets','composable-operators','branch-and-loft-operators','swept-box-route-clearance','outline-authoring-doctor','side-on-walk-authoring','side-on-run-flight-and-lean','hero-sculpt-budget-and-topology','sculpt-flatten-and-decimation','sculpt-normal-bake','sculpt-arched-opening-and-mesh-clearance','guarded-sculpt-revision','atomic-kit-opening-fit','editable-ruin-and-coral-forms','budgeted-staghorn-profile','stout-coral-exact-form-edits','connected-coral-bake','complex-rig-contact-authoring','atlas-sampler-footprints','local-lod-opening-retention','character-wardrobe-and-motion','revision-check','boolean-wasm','unwrap-wasm','transparent-paint','ink-alpha','ink-npc-authoring-and-sprite-plan','sprite-timeline-cue-and-handoff','trimmed-atlas-pack','sprite-pack-pixel-equivalence','continuous-marker-distance','offline-sprite-preflight','offline-sprite-contact','npc-profile-pins-and-preparation','external-cast-audit-and-shipping','sprite-ground-and-place','side-on-water-and-pan','scene-readability','layered-room','combined-camera-coverage','room-physics-camera-material-reflection','live-room-bundle','optional-pixi-sprite-views']}));
 }finally{await rm(cwd,{recursive:true,force:true});}

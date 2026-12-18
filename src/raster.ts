@@ -491,3 +491,79 @@ export function renderPreview(input:Compiled|Uint8Array,options:PreviewOptions={
   views:rows,sheet:{file:'sheet.png',width:sw,height:sh,columns,rows:lines,cell,order:images.map(x=>x.id)}};
  return {views:images,sheet:{pixels:sheet,...(codec?.encode?{png:codec.encode(sheet)}:{})},report:report as Outcome&typeof report};
 }
+
+export type PreviewSetItem={id:string;glb:Uint8Array};
+export type PreviewSetOptions={
+ /** Pixels per thumbnail; default 96. */
+ size?:number;
+ /** One named view per thumbnail; default iso. */
+ view?:PreviewView;
+ /** shared (default): one scale for every thumbnail, so sizes compare; each: every item fills its cell. */
+ frame?:'shared'|'each';
+ /** Grid columns; default ceil(sqrt(n)). */
+ columns?:number;
+ margin?:number;supersample?:number;sheetBackground?:string;
+ toon?:boolean|number;outline?:RasterOptions['outline'];
+};
+/**
+ * One labeled grid of thumbnails, one per GLB, for looking at a set of assets at once. Every thumbnail uses the
+ * same camera direction; with frame "shared" (the default) they also share one scale, so relative sizes read true.
+ */
+export function renderPreviewSet(items:readonly PreviewSetItem[],options:PreviewSetOptions={},codec?:Partial<BakeCodec>){
+ const o=options,keys=['size','view','frame','columns','margin','supersample','sheetBackground','toon','outline'];
+ if(!o||typeof o!=='object'||Array.isArray(o))return fail('$previewSet','Expected preview set options.');
+ for(const k of Object.keys(o))if(!keys.includes(k))fail('$previewSet.'+k,'Unknown preview set option. Use '+keys.join(', ')+'.');
+ if(!Array.isArray(items)||items.length<1||items.length>64)fail('$previewSet.items','Give 1–64 items.');
+ const num=(v:unknown,path:string,lo:number,hi:number,whole=false)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi&&(!whole||Number.isInteger(v))?v:fail(path,`Use a ${whole?'whole ':''}number from ${lo} through ${hi}.`);
+ const size=num(o.size??96,'$previewSet.size',16,512,true),margin=num(o.margin??.06,'$previewSet.margin',0,.45),ss=num(o.supersample??2,'$previewSet.supersample',1,4,true);
+ const view=o.view??'iso',frame=o.frame??'shared';
+ if(!previewViews.includes(view))fail('$previewSet.view','Use one of '+previewViews.join(', ')+'.');
+ if(frame!=='shared'&&frame!=='each')fail('$previewSet.frame','Use shared or each.');
+ const columns=num(o.columns??Math.ceil(Math.sqrt(items.length)),'$previewSet.columns',1,64,true),lines=Math.ceil(items.length/columns);
+ const toon=o.toon===undefined||o.toon===false?0:o.toon===true?3:num(o.toon,'$previewSet.toon',2,8,true);
+ const sheetBg=hex(o.sheetBackground??'#59606b','$previewSet.sheetBackground').map(toByte);
+ const dir=unit3(...directions[view]),warnings:OutcomeWarning[]=[];
+ const read=items.map((item,i)=>{
+  if(!item||typeof item.id!=='string'||!(item.glb instanceof Uint8Array))fail('$previewSet.items.'+i,'Expected {id, glb}.');
+  return {id:item.id,scene:readRasterScene(item.glb,codec?.decode?{decode:codec.decode}:undefined)};
+ });
+ // A shared frame also puts every item's floor center at the same spot in its cell, so items stand on one baseline.
+ const tallest=Math.max(...read.map(r=>r.scene.bounds.size[1]));
+ const scenes=read.map(({id,scene})=>{
+  const b=scene.bounds,{x,y}=cameraBasis(dir,[0,0,0]);
+  const c=[(b.min[0]+b.max[0])/2,frame==='shared'?b.min[1]+tallest/2:(b.min[1]+b.max[1])/2,(b.min[2]+b.max[2])/2] as unknown as V3;
+  let extent=0;
+  for(const p of scene.prims)for(let j=0;j<p.pos.length;j+=3){
+   const dx=p.pos[j]-c[0],dy=p.pos[j+1]-c[1],dz=p.pos[j+2]-c[2];
+   extent=Math.max(extent,Math.abs(dx*x[0]+dy*x[1]+dz*x[2]),Math.abs(dx*y[0]+dy*y[1]+dz*y[2]));
+  }
+  return {id,scene,center:c,extent:extent||Math.max(1e-3,Math.hypot(...b.size)/2)};
+ });
+ const shared=Math.max(...scenes.map(s=>s.extent));
+ const cell=size,gap=2,sw=columns*cell+(columns+1)*gap,sh=lines*cell+(lines+1)*gap;
+ const sheet:AtlasPixels={width:sw,height:sh,rgba:new Uint8Array(sw*sh*4)};
+ for(let i=0;i<sw*sh;i++)sheet.rgba.set([sheetBg[0],sheetBg[1],sheetBg[2],255],4*i);
+ const rows=scenes.map(({id,scene,center,extent},k)=>{
+  const orthoHeight=2*(frame==='shared'?shared:extent)/(1-2*margin),r=3*Math.max(1e-3,Math.hypot(...scene.bounds.size)/2);
+  const camera:RasterCamera={position:[center[0]+dir[0]*r,center[1]+dir[1]*r,center[2]+dir[2]*r],target:center,orthoHeight};
+  const {supersample:_s,...px}=rasterize(scene,camera,{width:size,height:size,supersample:ss,toon,outline:o.outline});
+  warnings.push(...scene.warnings.map(w=>({...w,path:'$previewSet.items.'+k+(w.path.startsWith('$asset')?w.path.slice(6):'')})));
+  const ox=gap+(k%columns)*(cell+gap),oy=gap+Math.floor(k/columns)*(cell+gap);
+  let count=0;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const p=4*(y*size+x),a=px.rgba[p+3]/255,q=4*((oy+y)*sw+ox+x);
+   if(px.rgba[p+3]>=128)count++;
+   for(let ch=0;ch<3;ch++)sheet.rgba[q+ch]=Math.round(px.rgba[p+ch]*a+sheetBg[ch]*(1-a));
+  }
+  if(!count)warnings.push({code:'PREVIEW_EMPTY',path:'$previewSet.items.'+k,message:`Item ${id} shows nothing at this scale.`});
+  drawLabel(sheet,id,ox,oy,1,cell);
+  const b=scene.bounds;
+  return {id,triangles:scene.triangles,bounds:{min:rounded(b.min),max:rounded(b.max),size:rounded(b.size)},pixelsPerMeter:+(size/orthoHeight).toFixed(4),foreground:{pixels:count}};
+ });
+ const report={...outcome({ok:true,checked:['rest-pose-render','set-framing'],
+   unchecked:[{area:'pbr-shading',reason:'Lambert key light plus ambient on base color; roughness, metalness, environment light and shadows are not modeled.',enable:'Use capture with MESHMINT_CHROME for an engine-like PBR render.'},
+    {area:'other-sides',reason:`Each thumbnail shows one ${view} view; the back and underside are not drawn.`,enable:'Preview single items with orbit 8.'}] as Unchecked[],warnings}),
+  renderer:'meshmint-cpu',view,frame,size,supersample:ss,items:rows,
+  sheet:{file:'sheet.png',width:sw,height:sh,columns,rows:lines,cell,order:rows.map(r=>r.id)}};
+ return {sheet:{pixels:sheet,...(codec?.encode?{png:codec.encode(sheet)}:{})},report:report as Outcome&typeof report};
+}
