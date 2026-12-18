@@ -9,8 +9,8 @@ The game camera, the same for every direction:
 - orthographic, looking down at **30°** below the horizon;
 - **40 pixels per meter**;
 - frames of **128 × 128** pixels;
-- the ground point at the cart's origin (0, 0, 0) drawn at pixel
-  **(64, 104)** of every frame (x to the right, y down, from the frame's
+- the origin (0, 0, 0) of the GLB that `cart.json` builds, used as it is,
+  drawn at pixel **(64, 104)** of every frame (x to the right, y down, from the frame's
   top-left corner).
 
 Directions: direction 0 looks at the cart's front, the side facing +Z.

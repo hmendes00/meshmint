@@ -503,6 +503,39 @@ What it showed:
   include accessories. The MCP server also has no sprite, capture or
   sculpt tool.
 
+**No-MeshMint comparison (0.92.0, same model and cap, one run per task).**
+`--via none` gives the agent the same tasks as plain GLB/PNG/JSON files and
+no MeshMint; it may use any public npm package or Python. Same graders.
+9 tasks qualify (sculpt-detail does not: its grader reads the sculpt plan).
+The audit found no MeshMint use in the none runs.
+
+| Path | Score | Pass | Silent fail | Tool calls | Cost | Time |
+|---|---|---|---|---|---|---|
+| No MeshMint | 9/9 | 9 | 0 | 83 | $5.37 | 17.5 min |
+| MeshMint CLI | 5/9 | 7 | 2 | 117 | $5.07 | 15.3 min |
+
+What it showed:
+- **On these tasks MeshMint gave no measurable advantage.** A capable agent
+  editing GLBs with plain scripts passed everything at about the same cost
+  and time. Its 30-prop set looks about as good as the MeshMint ones. The
+  graders check correctness, not looks, and one run per task is noisy, but
+  the gap the library has to justify is not there yet on this suite.
+- **Both MeshMint misses were ambiguity, one of them MeshMint's own.**
+  sprite-8dir: the recipe's `ground: true` silently recenters the cart by
+  0.27 m, so "the cart's origin" meant two different points; the agent
+  removed `ground` and every frame came out shifted. The none agent got a
+  built GLB and never met that choice. engine-export: "from the floor to
+  the lid" left out the lid handle the grader counts; the agent's collider
+  stopped 2 cm short. Both task texts are now explicit.
+- **What this means for direction.** Editing a given asset is not where a
+  library wins against a strong general agent. Candidates to measure next,
+  each against `--via none`: (a) a cheaper, weaker model, where guardrails
+  and checks should matter more; (b) long sessions of repeated revisions to
+  the same asset set, where an editable recipe is the source of truth;
+  (c) quality, not just correctness (blind visual review). Fix the
+  `ground: true` footgun regardless: report the shift, or keep the authored
+  origin.
+
 Turn the audit's proposal into a repeatable suite under `bench/`. Unseen
 tasks include widening a modular doorway, making 30 coherent props, an
 animation-safe material swap, a mobile LOD pass, and fixing a defect visible

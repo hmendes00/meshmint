@@ -13,7 +13,7 @@ Requirements, as Godot will read them on import:
 
 - **Collision:** exactly one box-shaped collision shape that Godot imports
   as collision only (no visible box). It must enclose the barrel's body from
-  the floor to the lid, the whole belly included; the tap and the rope loop
+  the floor to the top of the lid handle, the whole belly included; the tap and the rope loop
   may stick out. It must not reach below the floor or be more than 10%
   larger than the barrel in any direction.
 - **Three detail levels**, switched by Godot's per-mesh visibility ranges:
