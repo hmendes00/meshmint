@@ -79,7 +79,7 @@ test('handshake negotiates the protocol version and answers ping',async()=>{
 
 test('tools/list: a small tool set, each with a description and a valid input schema',async()=>{
  const {tools}=(await server.request('tools/list')).result;
- assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','build_set','preview','patch','lod','check','revise','sprites','recolor_sheet']);
+ assert.deepEqual(tools.map(t=>t.name),['docs','inspect','build','build_set','preview','patch','lod','check','audit','revise','sprites','recolor_sheet']);
  const types=['object','array','string','number','integer','boolean'];
  const walk=(s,path)=>{
   if(s.type!==undefined)assert.ok(types.includes(s.type),path+' type');

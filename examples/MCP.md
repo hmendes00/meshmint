@@ -1,8 +1,9 @@
 # Use MeshMint from an agent through MCP
 
 `npx -y meshmint mcp` (or `node cli.mjs mcp` from an unzipped SDK) starts a Model Context Protocol server on stdio. An agent
-host such as Claude Code or Cursor launches it and gets eleven tools: it can
-build, look at and check assets without reading the CLI docs first. The server
+host such as Claude Code or Cursor launches it and gets twelve tools: it can
+audit any GLB or sprite sheet, and build, look at and check assets, without
+reading the CLI docs first. The server
 has no dependencies and writes nothing but protocol messages to stdout (logs go
 to stderr). Only `sprites` can need a browser: see below.
 
@@ -56,6 +57,7 @@ it as topic `skill`.
 | `patch` | Set or remove fields on parts found by id, change palette entries or apply face patches; save to a new `.json` or get the recipe back. |
 | `lod` | Build LOD levels with recipe edits (`drop`, `sides`, `bevel`) and triangle collapse. With `engine`, also writes `model.glb` holding every level with switch distances (per-level `distance`), ready for that engine; the per-level review GLBs and `lod-report.json` then go to `review/`, so `out` holds only what the engine imports. |
 | `check` | Run `revision-check`, `mesh-clearance`, `route-clearance`, `lod-review` (on the CPU), `palette-audit` or `collider-coverage` (do the GLB's colliders cover every visible part; see [engine export](ENGINES.md#collider-coverage)). `checks: [{"kind": ...}, ...]` runs up to 16 in one call: `ok` is true when all pass, each warning's path starts with `$checks.<i>:`, and `results` holds each check's own report. |
+| `audit` | Check any GLB or `.gltf`, however it was made, for silent errors: validity, scale (centimeter exports, Z-up), grounding and pivot, budgets (`options.profile` `mobile`/`desktop` or explicit limits), collider coverage, LOD chains (`lods` as extra files), engine naming (`options.engine`), skin weights and clips. With `before`, compares the approved GLB with `glb` and flags every change not in `allow` (`node:<name>`, `materials`, `triangles`, ...) as `UNEXPECTED_CHANGE`. With `sheet` and `manifest`, checks a sprite sheet. Read-only. See [audit](AUDIT.md). |
 | `sprites` | Bake a GLB or recipe into a sprite sheet. With `settings.directions`, every clip in every direction at a fixed game camera on one `sheet.png` with one manifest; without clips, the still pose of a prop; with `masks`, a pixel-aligned part-ID sheet. Returns the sheet as an image. See [sprites in every direction](SPRITE-DIRECTIONS.md). |
 | `recolor_sheet` | Recolor named parts of an existing sheet through those part masks, on the CPU: alpha and every other pixel stay byte-identical. Returns the new sheet as an image. |
 | `revise` | Search recipe knobs for the best change that keeps sockets, floor and bounds and meets clearance, budget and kit requirements; returns the new recipe, each knob's limiting check and, with `preview`, a before/after image. See [constraint-aware revision](REVISE.md). |

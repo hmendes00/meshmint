@@ -4,6 +4,9 @@ Run commands with `node cli.mjs`. Example: `node cli.mjs inspect recipe.json --s
 
 ```text
 Usage: meshmint --version
+       meshmint audit <asset.glb|.gltf> [lod1.glb ...] [--profile mobile|desktop] [--max-triangles N] [--max-draw-calls N] [--max-materials N] [--max-textures N] [--max-texture-size PX] [--max-joints N] [--max-influences N] [--expect-size X,Y,Z] [--height MIN..MAX] [--scale-range MIN..MAX] [--ground floor|none] [--pivot footprint|center|any] [--expect-collider] [--engine godot|unity|unreal|three] [--no-silhouettes] [--options audit.json] [--strict]
+       meshmint audit-diff <before.glb> <after.glb> [--allow node:NAME,materials,...] [--tolerance M] [--no-silhouettes]
+       meshmint audit-sprites <sheet.png> <manifest.json> [--clip ID] [--alpha N] [--ground-tolerance PX] [--strict]
        meshmint <recipe.json> <output-directory> [--strict] [--instancing] [--engine godot|unity|unreal|three]
        meshmint optimize <recipe.json>
        meshmint ship-check <recipe.json> <ship.json>
@@ -83,6 +86,23 @@ For ink sprites, start with examples/INK-NPC.md. For character revisions, start 
 Command errors: JSON diagnostics on stderr. Completed checks: reports on stdout.
 ```
 
+## Audit any asset
+
+`node cli.mjs audit model.glb [lod1.glb ...] [options]` checks any GLB or
+self-contained `.gltf`, whatever made it. It checks validity, scale and
+orientation, grounding and pivot, budgets (`--profile mobile|desktop`,
+`--max-triangles` and other limits), colliders, LOD chains (triangles and
+silhouettes), engine import naming (`--engine`), and skins and animations.
+Every finding has a code, severity, value, limit and fix. The command exits
+1 on any error-level finding (`--strict`: any warning).
+`node cli.mjs audit-diff before.glb after.glb --allow node:Lid,materials`
+reports every change between two GLBs. Each change that `--allow` does not
+cover is an `UNEXPECTED_CHANGE` error.
+`node cli.mjs audit-sprites sheet.png manifest.json` checks frames, clipping,
+pivots and the ground row of a sprite sheet (MeshMint, TexturePacker or
+generic manifests). Run them after every asset change. See
+[the audit guide](../examples/AUDIT.md) for codes and default thresholds.
+
 ## Constraint-aware revision
 
 `node cli.mjs revise recipe.json revise.json wider-1 [--preview]` searches the
@@ -97,7 +117,8 @@ See [constraint-aware revision](../examples/REVISE.md).
 
 `node cli.mjs mcp [--root DIR]` serves the main commands as MCP tools on
 stdio for agent hosts: `docs`, `inspect`, `build`, `build_set`, `preview` (returns the
-contact sheet as an image), `patch`, `lod`, `check`, `revise` (returns a
+contact sheet as an image), `patch`, `lod`, `check`, `audit` (any GLB, a
+`before`/`glb` diff, or a sprite sheet), `revise` (returns a
 before/after image), `sprites` and `recolor_sheet` (both return the sheet as an
 image). Paths resolve against
 `--root` (default: the current directory) and outputs never overwrite. See
@@ -146,7 +167,7 @@ when anything is reported. See [engine export](../examples/ENGINES.md).
 
 ## Reading results
 
-Checks and builders that report through the shared envelope (`mesh-clearance`, `collider-coverage`,
+Checks and builders that report through the shared envelope (`audit`, `audit-diff`, `audit-sprites`, `mesh-clearance`, `collider-coverage`,
 `route-clearance`, `revision-check`, `character-silhouette`, `hero-sculpt`,
 `sculpt-texture`, `lod`, `batch`, `retarget`, `bake`, `preview`, `revise`) add four fields to their report:
 
@@ -158,4 +179,6 @@ Checks and builders that report through the shared envelope (`mesh-clearance`, `
   option or command that would.
 - `warnings`: `{code, path, message}` for inputs that had no effect or targets
   that were missed. The CLI also prints each one as a JSON line with
-  `"severity":"warning"` on stderr.
+  `"severity":"warning"` on stderr. The `audit` commands add `severity`
+  (`error` or `warning`), `fix`, `value`, `limit` and `where` to each finding,
+  print that severity, and put notes in a separate `info` list.

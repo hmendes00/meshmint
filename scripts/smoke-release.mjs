@@ -212,7 +212,7 @@ try{
  const replies=new Map(served.stdout.trim().split('\n').map(l=>{const m=JSON.parse(l);return [m.id,m];}));
  assert.equal(replies.size,8);
  assert.equal(replies.get(1).result.protocolVersion,'2025-06-18');assert.equal(replies.get(1).result.serverInfo.version,pkg.version);
- assert.equal(replies.get(2).result.tools.length,11);
+ assert.equal(replies.get(2).result.tools.length,12);
  assert.equal(replies.get(3).result.isError,false);assert.equal(replies.get(3).result.structuredContent.triangles,444);
  assert.equal((await readFile(join(cwd,'mcp-build','model.glb'))).toString('ascii',0,4),'glTF');
  const seen=replies.get(4).result.content.find(c=>c.type==='image');

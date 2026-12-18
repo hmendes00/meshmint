@@ -670,6 +670,42 @@ async function runOneCheck(root,a){
  }finally{await rm(temp,{force:true});await rm(scratch,{recursive:true,force:true});}
 }
 
+// ---------------------------------------------------------------- audit (any GLB or sprite sheet)
+async function auditTool(root,a){
+ const bytes=async (p,label)=>{const b=await root.read(p,label);return new Uint8Array(b.buffer,b.byteOffset,b.byteLength);};
+ // A .gltf's relative buffer and image files, read from next to it inside the root.
+ const resources=async (p,b,label)=>{
+  if(!/\.gltf$/i.test(p))return {};
+  let g;try{g=JSON.parse(new TextDecoder().decode(b));}catch{return {};}
+  const out={};
+  for(const x of [...(g.buffers??[]),...(g.images??[])])if(typeof x?.uri==='string'&&!x.uri.startsWith('data:')&&!out[x.uri])
+   try{out[x.uri]=await bytes(join(dirname(p),decodeURIComponent(x.uri)),label);}catch{}
+  return out;
+ };
+ const lib=await import('../dist/index.js');
+ const wrap=(fn,at)=>{try{return fn();}catch(e){if(e?.name==='AuditInputError')fail('AUDIT_INPUT',at+e.path.replace(/^\$options/,''),e.message);throw e;}};
+ const sprites=a.sheet!==undefined||a.manifest!==undefined;
+ if(sprites){
+  if(a.sheet===undefined||a.manifest===undefined)fail('ARGUMENT','$args',a.sheet===undefined?'Give sheet (the PNG) with manifest.':'Give manifest (the JSON) with sheet.');
+  for(const k of ['glb','before','lods','allow'])if(a[k]!==undefined)fail('ARGUMENT','$args.'+k,'A sprite audit takes sheet, manifest, clip and options only.');
+  const {decodePng}=await import('../atlas/png.mjs');
+  let pixels;try{pixels=decodePng(await root.read(a.sheet,'$args.sheet'),{maxSide:8192,maxPixels:16_777_216});}catch(e){if(e instanceof ToolError)throw e;fail('PNG','$args.sheet',`${a.sheet} is not a readable PNG: ${e.message}`);}
+  const manifest=await root.json(a.manifest,'$args.manifest');
+  return envelope({sheet:a.sheet,manifest:a.manifest,...wrap(()=>lib.auditSpriteSheet(pixels,manifest,{...(a.options??{}),...(a.clip!==undefined?{clip:a.clip}:{})}),'$args.options')});
+ }
+ if(a.glb===undefined)fail('ARGUMENT','$args.glb','Give glb (the asset to audit; with before, the revised asset), or sheet and manifest for a sprite sheet.');
+ if(a.clip!==undefined)fail('ARGUMENT','$args.clip','clip applies to sprite sheets only.');
+ const glb=await bytes(a.glb,'$args.glb'),res=await resources(a.glb,glb,'$args.glb');
+ if(a.before!==undefined){
+  if(a.lods!==undefined)fail('ARGUMENT','$args.lods','lods applies to a single audit, not to a comparison.');
+  const before=await bytes(a.before,'$args.before'),r2=await resources(a.before,before,'$args.before'),all={...r2,...res};
+  return envelope({before:a.before,after:a.glb,...wrap(()=>lib.diffGlb(before,glb,{...(a.options??{}),...(a.allow?{allow:a.allow}:{}),...(Object.keys(all).length?{resources:all}:{})}),'$args.options')});
+ }
+ if(a.allow!==undefined)fail('ARGUMENT','$args.allow','allow lists expected changes; give before (the approved GLB) to compare.');
+ const lods=a.lods?await Promise.all(a.lods.map((p,i)=>bytes(p,'$args.lods.'+i))):undefined;
+ return envelope({file:a.glb,...wrap(()=>lib.auditGlb(glb,{...(a.options??{}),...(lods?{lods}:{}),...(Object.keys(res).length?{resources:res}:{})}),'$args.options')});
+}
+
 // ---------------------------------------------------------------- tool table
 const boolean=description=>({type:'boolean',description});
 const ENGINE_PARAM={type:'string',enum:['godot','unity','unreal','three'],description:'Name colliders (and LODs) the way this engine\'s importer expects, so the asset imports with working collision and no manual fixes. The result lists what the engine does and what to verify there. See docs topic engines.'};
@@ -754,6 +790,16 @@ export const TOOLS=[
    ...recipeProps,plan:{type:'object',description:'Inline plan or contract for the check.'},planFile:{type:'string',description:'Path to the plan JSON instead of plan. lod-review paths inside it resolve against its directory.'},
    out:{type:'string',description:'lod-review only: new directory for the report and diff images.'}},additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},run:runCheck},
+ {name:'audit',title:'Audit any GLB or sprite sheet',
+  description:'Check a GLB (or self-contained .gltf) for silent errors, however it was made (Blender, an artist, a script or MeshMint); no recipe needed. Call it after every change to an asset. Checks validity (NaN, bounds, indices, normals, degenerate triangles), scale (centimeter exports, Z-up), grounding and pivot, budgets (profile mobile or desktop, or explicit limits), collider coverage, LOD chains (_LOD0/_LOD1 names, MSFT_lod, MeshMint LODs, or lods as files: triangles decrease, silhouettes hold), engine import (options.engine godot|unity|unreal|three: collider and LOD naming) and skins/animations (weights sum to 1, zero-length clips). Every finding has a code, severity, where, value, limit and fix; ok false means an error-level finding. With before, compares the approved GLB with glb instead: node, bounds, triangle, material, extras, animation and silhouette changes, each flagged UNEXPECTED_CHANGE unless allow covers it (["node:Lid","materials"]). With sheet and manifest, audits a sprite sheet: frames in bounds and apart, clipped content, empty frames, pivots and the ground row across frames. See docs topic audit.',
+  inputSchema:{type:'object',properties:{glb:{type:'string',description:'GLB or .gltf to audit (with before: the revised asset).'},
+   lods:{type:'array',maxItems:8,items:{type:'string'},description:'Lower LOD levels as separate files, LOD1 first (Unreal-style per-level files).'},
+   before:{type:'string',description:'Approved GLB to compare glb with (diff mode).'},
+   allow:{type:'array',items:{type:'string'},description:'Diff mode: expected changes. all; nodes, transforms, geometry, triangles, materials, extras, animations, skins, silhouette; node:<name> (with everything under it; * wildcard); material:<name>; animation:<name>; or a change code.'},
+   sheet:{type:'string',description:'Sprite sheet PNG (sprite mode, with manifest).'},manifest:{type:'string',description:'Sprite manifest JSON: MeshMint sprite-sheet.json, TexturePacker JSON, or {frames:[{rect:[x,y,w,h],pivot?:[x,y]}],pivot?}.'},
+   clip:{type:'string',description:'Sprite mode: the clip this sheet holds, for a per-clip MeshMint manifest.'},
+   options:{type:'object',description:'Audit: {profile, maxTriangles, maxDrawCalls, maxMaterials, maxTextures, maxTextureSize, maxJoints, maxInfluences, expectSize:[x,y,z], sizeTolerance, height:[min,max], scaleRange, ground:"floor"|"none", groundTolerance, pivot:"footprint"|"center"|"any", expectCollider, colliderTolerance, colliderAllow, engine, lodMinIoU, silhouettes, strict}. Diff: {tolerance, minIoU, silhouettes}. Sprites: {alpha, groundTolerance, strict}.'}},additionalProperties:false},
+  annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},run:auditTool},
  {name:'revise',title:'Revise an asset within constraints',
   description:'Change a recipe through named numeric knobs and let MeshMint search for the best value that still passes every check, in one call. Knobs come from the recipe ("knobs" block) or from request.knobs for a recipe you did not author: {"width":{"range":[0.8,1.7],"step":0.01,"bind":[{"part":"lintel","field":"size.0"},{"part":"jamb-east","field":"at.0","scale":0.5}]}}. request.change lists 1-4 knobs, most important first, each with toward "+" or "-" (as far as allowed; until "pass" moves only as far as needed) or a target value. request.keep holds what must not move: sockets (true or ids), floor, bounds ("x", "min.y"), parts, regions (boxes whose triangles stay exact) and profile (art-only, materials-only). request.require holds what the result must meet: clearance zones {id,min,max,colliders?}, budget {triangles, draws, materials, bytes} and kit {markers, width, height, floor, zones, ...}; the recipe\'s own budget also applies. Returns the best knob values, the new recipe (inline, or saved with out), each check\'s result, the limiting requirement for each knob (for example "opening 1.6 exceeds the recipe\'s triangles budget 340 (404)"), a diff to the base, and ok false with the blocking checks when nothing passes. With preview, returns a before/after image. See docs topic revise.',
   inputSchema:{type:'object',properties:{...recipeProps,
@@ -801,7 +847,7 @@ async function callTool(root,params){
  }
 }
 
-const INSTRUCTIONS='MeshMint compiles JSON recipes to game-ready GLB assets, deterministically. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. For a set of related assets, build_set builds and checks them in one call and preview with set shows them on one sheet. For 2D-look games, sprites bakes every direction of an asset at a fixed game camera onto one sheet, and recolor_sheet recolors named parts of a sheet without a browser. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
+const INSTRUCTIONS='MeshMint checks game assets and compiles JSON recipes to game-ready GLB assets, deterministically. After any change to a GLB or sprite sheet, however it was made, call audit: it finds silent errors (scale, floating or sunk, pivot, budgets, colliders, LODs, engine naming, skin weights) and, with before, every change you did not declare. Work recipe-first: read docs (topic "skill"), write a small recipe file, build, preview and look at the image, run checks, then revise by editing the recipe and building to a new output. For a set of related assets, build_set builds and checks them in one call and preview with set shows them on one sheet. For 2D-look games, sprites bakes every direction of an asset at a fixed game camera onto one sheet, and recolor_sheet recolors named parts of a sheet without a browser. To change a size "as much as allowed" or "just enough" while sockets, floor, budgets and clearances must hold, use revise with knobs. Paths are relative to the server root; outputs never overwrite.';
 
 export async function handle(root,msg,version){
  if(isObject(msg)&&msg.method===undefined&&('result' in msg||'error' in msg))return undefined; // a reply to nothing we asked

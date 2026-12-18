@@ -1,6 +1,13 @@
 # MeshMint SDK
 
-MeshMint is a headless game-asset authoring library. It turns recipes into GLBs, sprite sheets, and layered room previews. The engine owns gameplay.
+**Check any game asset for silent errors before you ship it.** A GLB can import without complaint and still be wrong. It can be in centimeters instead of meters, float above the floor or go one triangle over budget. An LOD can be heavier than the level before it, a collider can stop short of the lid, and skin weights can fail to sum to 1. `meshmint audit` finds these in any GLB, whether it came from Blender, an artist, a script or MeshMint. Each finding has a code, the measured value, the limit and a fix. `audit-diff` lists everything that changed between two versions, so an edit can be checked for unintended changes. `audit-sprites` checks a sprite sheet against its manifest. Run them after every change to an asset, whatever made it: see [the audit guide](examples/AUDIT.md).
+
+```sh
+npx meshmint audit model.glb --profile mobile --engine godot
+npx meshmint audit-diff approved.glb edited.glb --allow node:Lid
+```
+
+MeshMint also generates assets. It compiles JSON recipes into GLBs, sprite sheets and layered room previews, deterministically and with these checks built in. That is the fast path when you build an asset set from scratch or revise one many times. The engine owns gameplay.
 
 **Node.js 20 or newer.** Install from npm, or unzip the SDK and run.
 
@@ -21,6 +28,7 @@ The second command produces `model.glb`, `report.json`, and orthographic SVG vie
 
 | If you're building… | Start here |
 |---|---|
+| Checking any GLB or sprite sheet for silent errors, or what an edit changed | [Audit](examples/AUDIT.md) |
 | An AI-agent workflow | [AGENTS.md](AGENTS.md) |
 | An agent host with MCP (Claude Code, Cursor, ...) | [MCP server](examples/MCP.md) |
 | Looking at what you built after each edit, without a browser | [CPU preview](examples/PREVIEW.md) |

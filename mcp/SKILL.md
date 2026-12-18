@@ -1,6 +1,6 @@
 ---
 name: meshmint
-description: Create or update 3D game assets (props, modular kit pieces, LODs, recolors, pre-rendered sprite sheets) as MeshMint JSON recipes compiled to GLB, using the meshmint MCP tools. Use when asked to make, change, check or export a game asset with MeshMint.
+description: Check any GLB or sprite sheet for silent errors (scale, grounding, pivot, budgets, colliders, LODs, engine naming, skin weights) and verify what an edit changed; create or update 3D game assets (props, modular kit pieces, LODs, recolors, pre-rendered sprite sheets) as MeshMint JSON recipes compiled to GLB, using the meshmint MCP tools. Use when asked to make, change, check or export a game asset, with MeshMint or any other tool.
 ---
 
 # Make and revise game assets with MeshMint
@@ -8,6 +8,30 @@ description: Create or update 3D game assets (props, modular kit pieces, LODs, r
 MeshMint compiles a JSON recipe to a GLB, deterministically. The recipe is the
 source; the GLB is a build artifact. Every change is a recipe edit followed by
 a new build, never an edit of the exported file.
+
+## Audit every asset change
+
+Whatever made or changed the asset (a MeshMint build, your own script,
+Blender, an artist), call `audit` on the result before you report it done:
+
+- `audit` with `glb` checks the file. It catches centimeter exports, floating
+  or sunk assets, pivots off the footprint, budget overruns (`options.profile`
+  `mobile`/`desktop` or `options.maxTriangles` and other limits), colliders
+  that miss parts, LODs that do not get lighter or lose the outline,
+  collider and LOD naming the target engine will not read (`options.engine`),
+  and skin weights that do not sum to 1. Add what you know about the asset
+  (`options.height: [min, max]`, `options.expectSize`,
+  `options.expectCollider`) so the audit can check it.
+- `audit` with `before` (the approved GLB), `glb` (the edited one) and
+  `allow` (what you meant to change: `["node:Lid"]`, `["materials"]`,
+  `["triangles"]`) lists every change. Anything not allowed is an
+  `UNEXPECTED_CHANGE` error. Use it after every edit of an existing asset.
+- `audit` with `sheet` and `manifest` checks a sprite sheet: clipped,
+  empty, overlapping frames, pivots and the ground row across frames.
+
+`ok: false` means an error-level finding. Fix each one, or stop and say why
+it is intended. Every finding carries a `fix`. Read warnings too.
+`docs` topic `audit` lists every code and threshold.
 
 ## The loop
 
@@ -38,7 +62,8 @@ a new build, never an edit of the exported file.
    must stay clear of art), `route-clearance` (a body must pass the
    colliders), `lod-review` (an LOD must keep its outline), `palette-audit`,
    `collider-coverage` (colliders must cover the visible parts). Several
-   checks in one call: `checks: [{"kind": ...}, {"kind": ...}]`.
+   checks in one call: `checks: [{"kind": ...}, {"kind": ...}]`. Then
+   `audit` the GLB (see above).
    A pass covers only what `checked` lists; read `unchecked` and `warnings`.
    Build warnings matter too: `GROUND_SHIFTED` (`"ground": true` moved the
    origin to center accessories; `"ground": "y"` keeps it) and
@@ -82,6 +107,9 @@ Without `out`, `build_set` only compiles and checks: a batch inspect. See
 - Build the old and new recipes and run `check` `revision-check` with a
   profile: `art-only` (shape may change, markers and clips stay) or
   `materials-only` (only colors and textures may change).
+- Then `audit` with `before`, `glb` and `allow` naming only what the request
+  changes: every other change is reported as `UNEXPECTED_CHANGE`. This also
+  works for a GLB you did not build from a recipe.
 - For a recolor of one part, give it its own palette entry. Changing a shared
   entry recolors every part that uses it.
 

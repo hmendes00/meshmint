@@ -1,7 +1,7 @@
 {
   "name": "meshmint",
   "version": "0.93.0",
-  "description": "Headless TypeScript authoring for stylized game assets.",
+  "description": "Check any GLB game asset for silent errors, and author stylized game assets from recipes.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,6 +16,8 @@
     "game-assets",
     "glb",
     "gltf",
+    "glb validator",
+    "asset validation",
     "3d",
     "low-poly",
     "stylized",

@@ -2,6 +2,7 @@
 
 Read AGENTS.md first. Use Node.js 20+ and the prebuilt CLI; do not install dependencies.
 
+- examples/AUDIT.md: `audit` checks any GLB, however it was made: validity, scale, grounding, pivot, budgets (mobile/desktop profiles), colliders, LODs, engine naming and skin weights. `audit-diff` lists every change between two GLBs and flags what `--allow` does not cover. `audit-sprites` checks sprite sheets. Run them after every asset change; MCP tool `audit`
 - README.md: quick start and TypeScript usage
 - docs/CLI.md: exact command syntax
 - docs/RECIPES.md: 3D recipe concepts and named asset edits

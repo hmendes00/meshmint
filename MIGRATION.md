@@ -4,6 +4,43 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Audit any GLB or sprite sheet, however it was made. Additive: existing
+commands, reports and GLB bytes are unchanged.
+
+### New commands and API
+- `meshmint audit <file.glb|.gltf> [lod1.glb ...] [options]` and
+  `auditGlb(glb, options)`: validity, scale and orientation, grounding and
+  pivot, budgets (`profile` `mobile`/`desktop`, `maxTriangles`,
+  `maxDrawCalls`, `maxMaterials`, `maxTextures`, `maxTextureSize`,
+  `maxJoints`, `maxInfluences`), collider coverage, LOD chains (triangles,
+  silhouettes, ranges), engine import naming (`engine`), skins and
+  animations. Codes and thresholds: `examples/AUDIT.md`. Exit code 1 on any
+  error-level finding.
+- `meshmint audit-diff <before.glb> <after.glb> [--allow ...]` and
+  `diffGlb(before, after, options)`: node, transform, bounds, triangle,
+  geometry, material, extras, animation, skin and silhouette changes; each
+  change not covered by `allow` is an `UNEXPECTED_CHANGE` error.
+- `meshmint audit-sprites <sheet.png> <manifest.json>` and
+  `auditSpriteSheet(pixels, manifest, options)`: frame bounds and overlaps,
+  sizes, clipped content, empty frames, stale alphaBounds, pivots and ground
+  row drift. Reads MeshMint, TexturePacker and generic manifests.
+- Also exported: `readGlbModel`, `imageSize`, `spriteFrames`,
+  `AUDIT_PROFILES`, `AuditInputError` and their types.
+
+### Report shape
+- The audit reports use the shared envelope. Each entry in `warnings` also
+  has `severity` (`error` or `warning`), `fix`, and, where they apply,
+  `where`, `value` and `limit`. Info-level notes go to a separate `info`
+  list, and `counts` gives `{errors, warnings, info}`.
+
+### MCP
+- New tool `audit` (twelve tools in all, after `check`): `glb` (plus `lods`)
+  to audit, `before` + `glb` + `allow` to compare, `sheet` + `manifest` for
+  sprites, and `options`. Input errors have code `AUDIT_INPUT`. The server
+  instructions now ask agents to audit after every asset change.
+
 ## 0.93.0
 
 Reports that flag silently wrong output. GLB bytes are unchanged for existing
