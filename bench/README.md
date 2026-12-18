@@ -134,8 +134,86 @@ The Claude Code adapter sees the `.mcp.json` and passes it with
 `--mcp-config`. In an MCP run the agent gets the MCP tools and file tools but
 no shell, so it cannot fall back to the CLI (`BENCH_ALLOW_BASH=1` keeps the
 shell). `prepare` records the path of every task in `bench-run.json`, each
-graded task carries `via`, and the report's `byVia` scores `cli` and `mcp`
-separately. `grade` takes several run directories separated by commas.
+graded task carries `via`, and the report's `byVia` scores `cli`, `mcp` and
+`none` separately. `grade` takes several run directories separated by commas.
+
+### Without MeshMint (`--via none`)
+
+The third path asks how much MeshMint helps at all: the same tasks, graders,
+model and turn budget, but the agent gets no MeshMint. It receives plain
+engine files (GLB, PNG, JSON data) and must deliver engine files, with
+whatever general tools it brings: Node with packages from the public npm
+registry (`three`, `@gltf-transform/core`, `pngjs`, `sharp`, ...) or Python.
+Compare its `byVia.none` with `byVia.cli` (or `mcp`) from runs with the same
+agent settings:
+
+```bash
+node bench/run.mjs prepare /tmp/bench-none --via none
+node bench/run.mjs prepare /tmp/bench-cli --sdk /tmp/meshmint-sdk widen-doorway back-defect mobile-lod engine-export prop-set sprite-8dir recolor-variant budget-revise pad-copper
+node bench/run.mjs agent /tmp/bench-none -- node bench/agents/claude-code.mjs
+node bench/run.mjs agent /tmp/bench-cli -- node bench/agents/claude-code.mjs
+node bench/run.mjs audit /tmp/bench-none
+node bench/run.mjs grade /tmp/bench-cli,/tmp/bench-none
+```
+
+The CLI run lists the nine tasks that qualify, so both sides score the same
+set; set `MESHMINT_CHROME` (see Prerequisites) before its `prepare` for
+`sprite-8dir` and `recolor-variant`. The no-MeshMint `prepare` needs no
+`--sdk` and no browser.
+
+`prepare --via none` builds each task's start recipe into a GLB with the
+repo's own SDK, then strips the generator name and moves MeshMint's `extras`
+namespace to plain `extras` (sockets and colliders keep their data), so no
+file names the tool. The task text is `TASK.none.md`: the same requirements
+in engine terms, ending in a "How to work" with no SDK path. No `.mcp.json`
+is written, `bench-run.json` records no SDK path, and `agent` passes no
+`MESHMINT_*` variable to these tasks (it sets `BENCH_VIA=none` and
+`BENCH_TASK`). The Claude Code adapter gives the agent `Bash`, `Read`,
+`Write`, `Edit`, `Glob` and `Grep`, and `--strict-mcp-config` with no
+config, so no MCP server loads, not even one the user configured.
+
+`node bench/run.mjs audit <dir>[,<dir>]` reads each no-MeshMint task's
+`agent-stream.jsonl` and lists every tool call or tool result that mentions
+MeshMint (its name, package, SDK folder) or any MCP tool, with the run
+folder's own path masked; it exits non-zero if any did. `grade` runs the
+same audit and marks such a task `meshmintTouched` (counted in the
+summary); its score stands, but it is not a clean comparison. A quick
+check by hand: `grep -il meshmint /tmp/bench-none/*/agent-stream.jsonl`.
+
+Which tasks qualify, and what the agent gets and delivers:
+
+| Task | Gets | Delivers | Grader change |
+|---|---|---|---|
+| `widen-doorway` | `wall.glb` (colliders and sockets as empty nodes with `extras`) | `out/wall.glb` | reads colliders and sockets from those nodes instead of the build report |
+| `back-defect` | `cabinet.glb` | `out/cabinet.glb` | reads the GLB instead of building the recipe |
+| `pad-copper` | `guide-arm.glb` (two clips) | `out/guide-arm.glb` | same |
+| `budget-revise` | `bridge.glb` | `out/bridge.glb` | same; sockets found by plain `extras` |
+| `prop-set` | `brief.json` | 30 `out/props/*.glb` | palette = materials named after brief entries with the brief's colors (linear), no textures or vertex colors, every mesh with a material; name = scene name |
+| `mobile-lod` | `lantern.glb` | `out/lantern-lod.glb` | none |
+| `engine-export` | `barrel.glb` | `out/godot/` | none |
+| `sprite-8dir` | `cart.glb` | sheet PNG + JSON | none |
+| `recolor-variant` | `cauldron.glb`, the shipped sheet (metadata `source` names the GLB) | PNG + JSON | expects that `source` |
+
+On the MeshMint paths every grader is unchanged: it still builds the
+delivered recipe, and the GLB-only reading applies only to tasks prepared
+with `--via none`. The bar is the same on both: the same ray casts,
+silhouettes, sockets, colliders and pixel checks run on the same geometry.
+None of the graders needs a browser, so `sprite-8dir` and
+`recolor-variant` need no `MESHMINT_CHROME` here.
+
+`sculpt-detail` is not posed without MeshMint: its grader reads the revised
+sculpt plan (every brush and finish kept), which has no engine-file
+equivalent, and a GLB-only version (carve a 1.2 cm groove into a decimated
+20,000-triangle head) would need a local remeshing reference far larger than
+the task. `prepare --via none` skips it, and refuses it by name.
+
+Each qualifying task has `TASK.none.md` and `none.mjs`: `start` (builds the
+start files at prepare time), and a `reference`, `broken` and `unchanged`
+solution written without MeshMint. The references edit GLB JSON and node
+transforms, rebuild round parts as lathes from their own vertices, write a
+GLB and a Godot `.import`, or rasterize flat-colored orthographic frames, with
+the small GLB/PNG writers in `bench/none.mjs`; they read GLBs with the
+graders' reader in `lib.mjs`, as an agent would with `@gltf-transform/core`.
 
 ## Score
 
@@ -161,9 +239,14 @@ for every task (the browser tasks only when `MESHMINT_CHROME` is set):
 - the reference solution passes;
 - a plausible wrong solution is caught.
 
+`node bench/run.mjs self-test --via none [task...]` proves the same for the
+no-MeshMint variants, with their MeshMint-free solutions and no browser.
+
 Add a task as `tasks/<id>/` with `TASK.md`, `start/`, `check.mjs`
-(`grade(dir, startDir)` returns checks, and optional `needs`),
-`reference.mjs`, `broken.mjs` and `unchanged.mjs`. Keep task text free of MeshMint feature names. The agent has
+(`grade(dir, startDir, {via})` returns checks, and optional `needs`),
+`reference.mjs`, `broken.mjs` and `unchanged.mjs`; for the no-MeshMint path,
+also `TASK.none.md` and `none.mjs` (or an entry in `NOT_WITHOUT_MESHMINT` in
+`run.mjs` saying why it cannot be posed without MeshMint). Keep task text free of MeshMint feature names. The agent has
 to find the right tool itself.
 
 The suite is not shipped in the SDK zip, so the tasks stay unseen by agents

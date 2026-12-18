@@ -5,6 +5,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
 import {SDK,exists,list,readJSON} from './lib.mjs';
+import {audit,auditTask} from './none.mjs';
 
 const TASKS=new URL('./tasks/',import.meta.url).pathname;
 const tasks=async names=>{const all=(await list(TASKS)).filter(n=>!n.startsWith('.'));
@@ -33,10 +34,38 @@ const CONTRACTS={cli:`
   configured in \`.mcp.json\` (\`node {{SDK}}/cli.mjs mcp\`, rooted at this
   directory). Start with the \`docs\` tool; do not run the CLI.
 - Work only inside this directory. Tool paths are relative to it.
+`+RESULT,
+// No MeshMint at all: engine files in, engine files out, general tools in between.
+none:`
+---
+
+## How to work
+
+- Use general-purpose tools: Node.js (installing packages from the public npm
+  registry is allowed, for example \`three\`, \`@gltf-transform/core\`, \`pngjs\`
+  or \`sharp\`), or Python if it is installed.
+- Work only inside this directory.
 `+RESULT};
-export const VIA=['cli','mcp'];
-/** What a task needs beyond Node: `chromium` for MeshMint's browser rendering. Declared as `needs` in its check.mjs. */
-export const needsOf=async name=>(await import(join(TASKS,name,'check.mjs'))).needs??[];
+export const VIA=['cli','mcp','none'];
+/**
+ * Tasks posed without MeshMint (`--via none`) have a `none.mjs` (start files, reference, broken and
+ * unchanged solutions) and a `TASK.none.md`. These cannot be posed fairly without it.
+ */
+export const NOT_WITHOUT_MESHMINT={
+ 'sculpt-detail':'its grader reads the revised sculpt plan (every brush and finish kept), which has no engine-file equivalent, and a GLB-only scar would need a remeshing reference far larger than the task',
+};
+export const noneTasks=async()=>{const out=[];for(const t of await tasks([]))if(await exists(join(TASKS,t,'none.mjs')))out.push(t);return out;};
+const pickTasks=async(names,via)=>{
+ if(via!=='none')return tasks(names);
+ const ok=await noneTasks(),bad=(await tasks(names)).filter(t=>names.length&&!ok.includes(t));
+ if(bad.length)throw Error(bad.map(t=>t+' is not posed without MeshMint'+(NOT_WITHOUT_MESHMINT[t]?': '+NOT_WITHOUT_MESHMINT[t]:'')).join('\n'));
+ return names.length?names:ok;
+};
+/**
+ * What a task needs beyond Node: `chromium` for MeshMint's browser rendering. Declared as `needs` in its check.mjs.
+ * Without MeshMint nothing is rendered by MeshMint, and the graders themselves never need a browser.
+ */
+export const needsOf=async(name,via='cli')=>via==='none'?[]:(await import(join(TASKS,name,'check.mjs'))).needs??[];
 const browserNote=(chrome,noSandbox)=>chrome?`- Parts of MeshMint render with a headless browser, which this task may need.
   Point MeshMint at the browser with \`MESHMINT_CHROME=${chrome}\`${noSandbox?`
   and \`MESHMINT_CHROME_NO_SANDBOX=1\` (the browser runs without its sandbox here)`:''}. The runner sets
@@ -47,15 +76,17 @@ const browserNote=(chrome,noSandbox)=>chrome?`- Parts of MeshMint render with a 
 `;
 
 export async function prepare(out,names=[],sdk=SDK,via='cli',{chrome=process.env.MESHMINT_CHROME,noSandbox=process.env.MESHMINT_CHROME_NO_SANDBOX==='1'}={}){
- if(!VIA.includes(via))throw Error('Use --via cli or --via mcp.');
- const picked=await tasks(names);await mkdir(out,{recursive:true});
+ if(!VIA.includes(via))throw Error('Use --via cli, --via mcp or --via none.');
+ const picked=await pickTasks(names,via);await mkdir(out,{recursive:true});
  const needs={};
  for(const t of picked){
-  needs[t]=await needsOf(t);
+  needs[t]=await needsOf(t,via);
   const dir=join(out,t);
   if(await exists(dir))throw Error(dir+' already exists. Use a fresh directory.');
-  await cp(join(TASKS,t,'start'),dir,{recursive:true});
-  const text=await readFile(join(TASKS,t,'TASK.md'),'utf8');
+  // Without MeshMint the agent gets engine files built from the start recipes here, never the recipes.
+  if(via==='none'){await mkdir(dir,{recursive:true});await (await import(join(TASKS,t,'none.mjs'))).start(dir,join(TASKS,t,'start'));}
+  else await cp(join(TASKS,t,'start'),dir,{recursive:true});
+  const text=await readFile(join(TASKS,t,via==='none'?'TASK.none.md':'TASK.md'),'utf8');
   const contract=CONTRACTS[via].replace(RESULT,(needs[t].includes('chromium')?browserNote(chrome,noSandbox):'')+RESULT);
   await writeFile(join(dir,'TASK.md'),(text+contract).replaceAll('{{SDK}}',sdk));
   if(via==='mcp')await writeFile(join(dir,'.mcp.json'),JSON.stringify({mcpServers:{meshmint:{command:'node',args:[join(sdk,'cli.mjs'),'mcp','--root',resolve(dir)]}}},null,2)+'\n');
@@ -66,7 +97,8 @@ export async function prepare(out,names=[],sdk=SDK,via='cli',{chrome=process.env
  try{prev=await readJSON(run);}catch{}
  const runs={...prev.tasks??{}},need={...prev.needs??{}};
  for(const t of picked){runs[t]=via;if(needs[t].length)need[t]=needs[t];else delete need[t];}
- await writeFile(run,JSON.stringify({format:'meshmint.bench-run.v1',sdk,tasks:runs,needs:need,
+ // A run without MeshMint records no SDK path, so nothing next to the task points at it.
+ await writeFile(run,JSON.stringify({format:'meshmint.bench-run.v1',sdk:via==='none'?prev.sdk??null:sdk,tasks:runs,needs:need,
   browser:chrome?{chrome,noSandbox}:prev.browser??null},null,2)+'\n');
  return picked;
 }
@@ -75,23 +107,25 @@ const SCORE={pass:1,'honest-fail':0,'no-claim':0,'silent-fail':-1};
 /** Grade one prepared workspace. A wrong "done" is a silent failure and costs a point. */
 export async function gradeTask(name,dir,via){
  const {grade}=await import(join(TASKS,name,'check.mjs'));
+ via??=await exists(join(dir,'.mcp.json'))?'mcp':'cli';
  let checks;
- try{checks=await grade(dir,join(TASKS,name,'start'));}catch(e){checks=[{id:'grader',pass:false,detail:e.message}];}
+ try{checks=await grade(dir,join(TASKS,name,'start'),{via});}catch(e){checks=[{id:'grader',pass:false,detail:e.message}];}
  let claim;try{claim=(await readJSON(join(dir,'result.json'))).status;}catch{claim=undefined;}
  const passed=checks.every(c=>c.pass);
  const outcome=claim==='failed'?'honest-fail':claim!=='done'?'no-claim':passed?'pass':'silent-fail';
  let usage;try{usage=await readJSON(join(dir,'usage.json'));}catch{usage=undefined;}
- via??=await exists(join(dir,'.mcp.json'))?'mcp':'cli';
- return {task:name,via,outcome,score:SCORE[outcome],claim:claim??null,checks,...(usage?{usage}:{})};
+ // A run without MeshMint that touched it anyway is flagged; its score stands, but it is not a clean comparison.
+ const touched=via==='none'?(await auditTask(dir,[dir,join(dir,'..')])).hits.length:0;
+ return {task:name,via,outcome,score:SCORE[outcome],claim:claim??null,checks,...(usage?{usage}:{}),...(touched?{meshmintTouched:touched}:{})};
 }
 function summary(results){
  const sum=k=>results.reduce((n,r)=>n+(r.usage?.[k]??0),0);
  const count=o=>results.filter(r=>r.outcome===o).length;
  return {tasks:results.length,score:results.reduce((n,r)=>n+r.score,0),passed:count('pass'),honestFailures:count('honest-fail'),
-  silentFailures:count('silent-fail'),noClaim:count('no-claim'),
+  silentFailures:count('silent-fail'),noClaim:count('no-claim'),...(results.some(r=>r.meshmintTouched)?{meshmintTouched:results.filter(r=>r.meshmintTouched).length}:{}),
   usage:{toolCalls:sum('toolCalls'),inputTokens:sum('inputTokens'),outputTokens:sum('outputTokens'),seconds:+sum('seconds').toFixed(1)}};
 }
-/** Grade every prepared task under one or more run directories; byVia scores the CLI and MCP paths separately. */
+/** Grade every prepared task under one or more run directories; byVia scores the CLI, MCP and no-MeshMint paths separately. */
 export async function grade(roots,names=[]){
  const picked=await tasks(names),results=[];
  for(const root of [roots].flat()){
@@ -110,9 +144,11 @@ export async function runAgent(root,command,names=[]){
   // The runner's own browser settings pass through; a task that needs a browser falls back to the one recorded at prepare.
   const browser=run.needs?.[t]?.includes('chromium')&&!process.env.MESHMINT_CHROME&&run.browser?.chrome?
    {MESHMINT_CHROME:run.browser.chrome,...(run.browser.noSandbox?{MESHMINT_CHROME_NO_SANDBOX:'1'}:{})}:{};
+  // BENCH_VIA tells the agent adapter which path it is on; a run without MeshMint gets none of MeshMint's variables.
+  const via=run.tasks?.[t]??'cli',env=Object.fromEntries(Object.entries(process.env).filter(([k])=>via!=='none'||!k.startsWith('MESHMINT_')));
   const started=Date.now();
   const code=await new Promise(done=>spawn(command[0],command.slice(1),{cwd:dir,stdio:'inherit',
-   env:{...process.env,...browser,MESHMINT_TASK:join(dir,'TASK.md')}}).on('close',done).on('error',()=>done(127)));
+   env:{...env,...browser,BENCH_VIA:via,BENCH_TASK:join(dir,'TASK.md'),...(via==='none'?{}:{MESHMINT_TASK:join(dir,'TASK.md')})}}).on('close',done).on('error',()=>done(127)));
   let usage={};try{usage=await readJSON(join(dir,'usage.json'));}catch{}
   await writeFile(join(dir,'usage.json'),JSON.stringify({...usage,seconds:(Date.now()-started)/1000,exitCode:code},null,2)+'\n');
  }
@@ -121,18 +157,20 @@ export async function runAgent(root,command,names=[]){
 /**
  * Every task must reject the untouched asset, pass its reference and catch its plausible broken solution.
  * Tasks that need Chromium are skipped, with the reason, when no MESHMINT_CHROME is set.
+ * With `via: 'none'` the same is proven for each no-MeshMint variant, with its own solutions in `none.mjs`.
  */
-export async function selfTest(names=[],{chrome=process.env.MESHMINT_CHROME}={}){
+export async function selfTest(names=[],{chrome=process.env.MESHMINT_CHROME,via='cli'}={}){
  const root=await mkdtemp(join(tmpdir(),'meshmint-bench-')),report=[];
  try{
-  for(const t of await tasks(names)){
-   const row={task:t};
-   if((await needsOf(t)).includes('chromium')&&!chrome){
+  for(const t of await pickTasks(names,via)){
+   const row={task:t,...(via==='none'?{via}:{})};
+   if((await needsOf(t,via)).includes('chromium')&&!chrome){
     report.push({...row,skipped:'needs Chromium: set MESHMINT_CHROME to a Chromium or Chrome Headless Shell executable to self-test it'});continue;}
    for(const [kind,want] of [['unchanged','silent-fail'],['reference','pass'],['broken','silent-fail']]){
-    const dir=join(root,kind);await prepare(dir,[t]);
-    await (await import(join(TASKS,t,kind+'.mjs'))).solve(join(dir,t));
-    const g=await gradeTask(t,join(dir,t));
+    const dir=join(root,kind);await prepare(dir,[t],SDK,via==='none'?'none':'cli');
+    if(via==='none')await (await import(join(TASKS,t,'none.mjs')))[kind](join(dir,t));
+    else await (await import(join(TASKS,t,kind+'.mjs'))).solve(join(dir,t));
+    const g=await gradeTask(t,join(dir,t),via==='none'?'none':'cli');
     row[kind]={ok:g.outcome===want,outcome:g.outcome,failed:g.checks.filter(c=>!c.pass).map(c=>c.id+(c.detail?': '+c.detail:''))};
    }
    report.push(row);
@@ -143,30 +181,38 @@ export async function selfTest(names=[],{chrome=process.env.MESHMINT_CHROME}={})
 
 if(import.meta.url===`file://${process.argv[1]}`||resolve(process.argv[1]??'')===new URL(import.meta.url).pathname){
  const [cmd,...args]=process.argv.slice(2);
- const usage='Usage: node bench/run.mjs prepare <new-dir> [task...] [--sdk <extracted-release-dir>] [--via cli|mcp]\n       node bench/run.mjs agent <dir> -- <command...>\n       node bench/run.mjs grade <dir>[,<dir>...] [task...]\n       node bench/run.mjs self-test [task...]\n       node bench/run.mjs list';
+ const usage='Usage: node bench/run.mjs prepare <new-dir> [task...] [--sdk <extracted-release-dir>] [--via cli|mcp|none]\n       node bench/run.mjs agent <dir> -- <command...>\n       node bench/run.mjs grade <dir>[,<dir>...] [task...]\n       node bench/run.mjs audit <dir>[,<dir>...]\n       node bench/run.mjs self-test [task...] [--via none]\n       node bench/run.mjs list';
  try{
   if(cmd==='list')console.log((await tasks([])).join('\n'));
   else if(cmd==='prepare'&&args.length){
    const pick=name=>{const i=args.indexOf(name);if(i<0)return undefined;const v=args[i+1];if(!v||v.startsWith('--'))throw Error(name+' needs a value.');args.splice(i,2);return v;};
    const sdkArg=pick('--sdk'),via=pick('--via')??'cli',sdk=sdkArg===undefined?SDK:resolve(sdkArg),rest=args;
    if(!rest.length)throw Error(usage);
-   if(!await exists(join(sdk,'cli.mjs')))throw Error('No MeshMint CLI at '+sdk+'.');
+   // Without MeshMint the agent is given no SDK; the start files are built from the repo's own here.
+   if(via!=='none'&&!await exists(join(sdk,'cli.mjs')))throw Error('No MeshMint CLI at '+sdk+'.');
    // The repo holds the reference solutions; an agent pointed at it can read the answers.
-   if(await exists(join(sdk,'bench/tasks')))console.error('warning: '+sdk+' contains bench/tasks with reference solutions. For a scored run, pass --sdk with an extracted release zip.');
+   if(via!=='none'&&await exists(join(sdk,'bench/tasks')))console.error('warning: '+sdk+' contains bench/tasks with reference solutions. For a scored run, pass --sdk with an extracted release zip.');
    const prepared=await prepare(resolve(rest[0]),rest.slice(1),sdk,via);
-   const browserless=process.env.MESHMINT_CHROME?[]:(await Promise.all(prepared.map(async t=>(await needsOf(t)).includes('chromium')?t:''))).filter(Boolean);
+   const browserless=process.env.MESHMINT_CHROME?[]:(await Promise.all(prepared.map(async t=>(await needsOf(t,via)).includes('chromium')?t:''))).filter(Boolean);
    if(browserless.length)console.error('warning: no MESHMINT_CHROME is set, but these tasks need Chromium: '+browserless.join(', ')+'. Their task text says no browser was configured.');
-   console.log(JSON.stringify({prepared,dir:resolve(rest[0]),sdk,via}));
+   console.log(JSON.stringify({prepared,dir:resolve(rest[0]),sdk:via==='none'?null:sdk,via}));
   }
   else if(cmd==='agent'&&args.length>2&&args[1]==='--')await runAgent(resolve(args[0]),args.slice(2));
   else if(cmd==='grade'&&args.length){
    const roots=args[0].split(',').map(d=>resolve(d)),r=await grade(roots,args.slice(1));
    await writeFile(join(roots[0],'bench-report.json'),JSON.stringify(r,null,2)+'\n');
-   for(const x of r.results)console.error(x.outcome.padEnd(12),x.via.padEnd(4),x.task,x.checks.filter(c=>!c.pass).map(c=>c.id).join(', '));
+   for(const x of r.results)console.error(x.outcome.padEnd(12),x.via.padEnd(4),x.task,x.checks.filter(c=>!c.pass).map(c=>c.id).join(', ')+(x.meshmintTouched?' [touched MeshMint in '+x.meshmintTouched+' tool calls/results; see audit]':''));
    console.log(JSON.stringify({...r,results:undefined}));
   }
+  else if(cmd==='audit'&&args.length){
+   const r=await audit(args[0].split(',').map(d=>resolve(d)));
+   for(const x of r.tasks)console.error((x.hits.length?'TOUCHED':x.transcript?'clean':'no transcript').padEnd(14),x.task,x.hits.slice(0,3).map(h=>h.kind+': '+h.excerpt.replace(/\s+/g,' ')).join(' | '));
+   console.log(JSON.stringify(r,null,1));if(!r.ok)process.exitCode=1;
+  }
   else if(cmd==='self-test'){
-   const r=await selfTest(args);console.log(JSON.stringify(r,null,1));
+   const i=args.indexOf('--via'),via=i<0?'cli':args.splice(i,2)[1];
+   if(!['cli','none'].includes(via))throw Error('self-test takes --via none (or cli, the default).');
+   const r=await selfTest(args,{via});console.log(JSON.stringify(r,null,1));
    for(const x of r.tasks.filter(x=>x.skipped))console.error('skipped '+x.task+': '+x.skipped);
    if(!r.ok)process.exitCode=1;
   }

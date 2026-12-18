@@ -1,5 +1,5 @@
 import {join} from 'node:path';
-import {buildFile,check,glbTriangles,glbNodes,boundsOf,cast} from '../../lib.mjs';
+import {buildFile,delivered,check,glbTriangles,glbNodes,boundsOf,cast} from '../../lib.mjs';
 // The longest deck that fits 2,500 triangles with this design: 9 post pairs and 7 supports at 8.14 m.
 export const LONGEST=8.14;
 const TOL=0.1,BUDGET=2500,DECK_TOP=1.2,DECK_BOTTOM=1.08;
@@ -14,17 +14,18 @@ function columns(tris,b,y){
  return runs.map(([a,c])=>({from:a,to:c,center:(a+c)/2}));
 }
 const inWindow=(tris,c,pad,ymin,ymax)=>tris.filter(t=>t.v.every(v=>v[0]>=c.from-pad&&v[0]<=c.to+pad&&v[1]>=ymin&&v[1]<=ymax)).length;
-function measure(glb){
+// Socket nodes carry their kind and tag in MeshMint's extras; a GLB delivered without MeshMint keeps them as plain extras, as its start GLB has them.
+function measure(glb,plain){
  const {tris}=glbTriangles(glb),b=boundsOf(tris),sup=columns(tris,b,0.5),posts=columns(tris,b,1.6);
  return {tris,b,sup,posts,
   supTris:sup.map(c=>inWindow(tris,c,0.03,-0.01,DECK_BOTTOM+0.005)),
   postTris:posts.map(c=>inWindow(tris,c,0.03,DECK_TOP-0.005,2.06)),
-  sockets:glbNodes(glb).filter(n=>n.extras?.meshmint?.kind==='socket')};
+  sockets:glbNodes(glb).filter(n=>(plain?n.extras:n.extras?.meshmint)?.kind==='socket').map(n=>({...n,socket:plain?n.extras:n.extras.meshmint}))};
 }
-export async function grade(dir,start){
- const r=await buildFile(join(dir,'out/bridge.json'));
+export async function grade(dir,start,{via}={}){
+ const r=await delivered(dir,via,'out/bridge.json','out/bridge.glb');
  if(r.error)return [check('builds',false,r.error)];
- const m=measure(r.asset.glb),s=measure((await buildFile(join(start,'bridge.json'))).asset.glb),{b}=m;
+ const m=measure(r.glb,via==='none'),s=measure((await buildFile(join(start,'bridge.json'))).asset.glb),{b}=m;
  const L=b.size[0],west=b.min[0],east=b.max[0],gaps=c=>c.slice(1).map((x,i)=>x.center-c[i].center);
  // Deck: level at the same height across its whole length.
  const off=[];
@@ -39,7 +40,7 @@ export async function grade(dir,start){
  const sameSup=like(m.supTris,s.supTris),samePost=like(m.postTris,s.postTris);
  const section=[1,2].every(k=>Math.abs(b.min[k]-s.b.min[k])<0.002&&Math.abs(b.max[k]-s.b.max[k])<0.002);
  const sock=id=>m.sockets.find(n=>n.name===id),base=id=>s.sockets.find(n=>n.name===id);
- const sockOk=['end-west','end-east'].every(id=>{const a=sock(id),o=base(id);return a&&o&&a.extras.meshmint.tag===o.extras.meshmint.tag&&
+ const sockOk=['end-west','end-east'].every(id=>{const a=sock(id),o=base(id);return a&&o&&a.socket.tag===o.socket.tag&&
   Math.abs(a.position[0]-(id==='end-west'?west:east))<=0.005&&Math.abs(a.position[1]-DECK_TOP)<=0.005&&Math.abs(a.position[2])<=0.005&&
   a.rotation.every((q,k)=>Math.abs(q-o.rotation[k])<1e-4);});
  return [

@@ -1,9 +1,9 @@
 import {join} from 'node:path';
-import {buildFile,check,glbTriangles,boundsOf,cast} from '../../lib.mjs';
-export async function grade(dir,start){
- const r=await buildFile(join(dir,'out/cabinet.json'));
+import {buildFile,delivered,check,glbTriangles,boundsOf,cast} from '../../lib.mjs';
+export async function grade(dir,start,{via}={}){
+ const r=await delivered(dir,via,'out/cabinet.json','out/cabinet.glb');
  if(r.error)return [check('builds',false,r.error)];
- const tris=glbTriangles(r.asset.glb).tris,base=glbTriangles((await buildFile(join(start,'cabinet.json'))).asset.glb).tris;
+ const tris=glbTriangles(r.glb).tris,base=glbTriangles((await buildFile(join(start,'cabinet.json'))).asset.glb).tris;
  // From behind, every ray inside the carcass outline must stop at the back, not inside the cabinet.
  const holes=[];
  for(let x=-0.34;x<=0.34+1e-9;x+=0.04)for(let y=0.06;y<=1.14+1e-9;y+=0.04){

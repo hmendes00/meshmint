@@ -4,12 +4,13 @@ import {buildFile,check,glbTriangles,spriteView,readPng,hueOf,readJSON} from '..
 const TARGET=new Set(['brew','bubble-a','bubble-b','bubble-c']),R=2;
 // Browser rendering (capture, sprites) is the documented way to bake sprites; see bench/README.md.
 export const needs=['chromium'];
-export async function grade(dir,start){
+export async function grade(dir,start,{via}={}){
  const shipped=await readJSON(join(start,'sprites/cauldron-8dir.json')),before=readPng(await readFile(join(start,'sprites',shipped.image)));
  let meta,after;
  try{meta=await readJSON(join(dir,'out/cauldron-8dir-poison.json'));after=readPng(await readFile(join(dir,'out',String(meta.image))));}
  catch(e){return [check('reads',false,e.message)];}
- const strip=m=>JSON.stringify({...m,image:undefined});
+ // Without MeshMint the agent got the sheet's metadata naming the GLB it was made from instead of the recipe.
+ const strip=m=>JSON.stringify({...m,image:undefined}),want=via==='none'?{...shipped,source:'../cauldron.glb'}:shipped;
  const sameSize=after.width===before.width&&after.height===before.height;
  if(!sameSize)return [check('reads',true),check('same-layout',false,'image is '+after.width+'x'+after.height+', shipped '+before.width+'x'+before.height)];
  let alphaDiff=0;for(let i=3;i<before.rgba.length;i+=4)if(before.rgba[i]!==after.rgba[i])alphaDiff++;
@@ -29,7 +30,7 @@ export async function grade(dir,start){
  }
  return [
   check('reads',true),
-  check('same-layout',strip(meta)===strip(shipped),strip(meta)===strip(shipped)?undefined:'metadata differs from the shipped sheet beyond image'),
+  check('same-layout',strip(meta)===strip(want),strip(meta)===strip(want)?undefined:'metadata differs from the shipped sheet beyond image'),
   check('alpha-identical',!alphaDiff,alphaDiff?alphaDiff+' pixels changed transparency':undefined),
   check('brew-is-green',target>0&&green/target>=0.95,green+' of '+target+' brew pixels are poison green'),
   check('rest-unchanged',!changed,changed?changed+' of '+other+' pixels outside the brew changed color, in directions '+[...changedAt].sort().join(', '):undefined),

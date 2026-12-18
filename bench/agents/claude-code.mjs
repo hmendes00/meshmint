@@ -4,18 +4,21 @@
 // Set BENCH_MODEL to pin a model and BENCH_MAX_TURNS to cap each run (default 60).
 // A task prepared with --via mcp has a .mcp.json: the agent then gets the meshmint MCP tools
 // and file tools, but no shell, so it cannot fall back to the CLI. BENCH_ALLOW_BASH=1 keeps the shell.
+// A task prepared with --via none (BENCH_VIA=none, set by the runner) gets the shell and file tools
+// and no MCP server at all, not even one configured for the user; `run.mjs audit` checks it stayed off MeshMint.
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,stat} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
 
-const task=await readFile(process.env.MESHMINT_TASK??'TASK.md','utf8');
-const mcp=await stat('.mcp.json').then(()=>true,()=>false);
+const task=await readFile(process.env.BENCH_TASK??process.env.MESHMINT_TASK??'TASK.md','utf8');
+const mcp=await stat('.mcp.json').then(()=>true,()=>false),via=process.env.BENCH_VIA??(mcp?'mcp':'cli');
 const tools=mcp?[...(process.env.BENCH_ALLOW_BASH==='1'?['Bash']:[]),'Read','Write','Edit','Glob','Grep','mcp__meshmint']:['Bash','Read','Write','Edit','Glob','Grep'];
 const args=['-p',task,'--output-format','stream-json','--verbose','--permission-mode','acceptEdits',
  '--allowedTools',...tools,'--max-turns',process.env.BENCH_MAX_TURNS??'60',
  ...(mcp?['--mcp-config','.mcp.json','--strict-mcp-config',...(process.env.BENCH_ALLOW_BASH==='1'?[]:['--disallowedTools','Bash'])]:[]),
+ ...(via==='none'&&!mcp?['--strict-mcp-config']:[]),
  ...(process.env.BENCH_MODEL?['--model',process.env.BENCH_MODEL]:[])];
-const usage={agent:'claude-code',via:mcp?'mcp':'cli',toolCalls:0,...(mcp?{mcpToolCalls:0}:{}),inputTokens:0,outputTokens:0};
+const usage={agent:'claude-code',via,toolCalls:0,...(mcp?{mcpToolCalls:0}:{}),inputTokens:0,outputTokens:0};
 let buffer='';
 const child=spawn('claude',args,{stdio:['ignore','pipe','inherit']});
 const line=text=>{
@@ -33,7 +36,8 @@ const line=text=>{
   usage.turns=e.num_turns;usage.stopReason=e.subtype;
  }
 };
-// The full event stream is kept, so a run can be audited (for example, that it never read the reference solutions).
+// The full event stream is kept, so a run can be audited (for example, that it never read the reference
+// solutions, or that a run without MeshMint never touched it: `node bench/run.mjs audit <dir>`).
 const transcript=createWriteStream('agent-stream.jsonl');
 child.stdout.on('data',d=>{transcript.write(d);buffer+=d;const lines=buffer.split('\n');buffer=lines.pop();lines.forEach(line);});
 const code=await new Promise(done=>child.on('close',done).on('error',()=>done(127)));

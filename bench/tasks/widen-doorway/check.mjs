@@ -1,12 +1,17 @@
 import {join} from 'node:path';
-import {buildFile,check,glbTriangles,boundsOf,cast} from '../../lib.mjs';
+import {buildFile,delivered,check,glbTriangles,glbNodes,boundsOf,boxBounds,cast} from '../../lib.mjs';
 const zone={min:[-0.65,0.02,-0.5],max:[0.65,2.0,0.5]};
 const inside=(p,b,pad=0)=>p.every((x,k)=>x>=b.min[k]-pad&&x<=b.max[k]+pad);
-export async function grade(dir,start){
- const r=await buildFile(join(dir,'out/wall.json'));
+export async function grade(dir,start,{via}={}){
+ const r=await delivered(dir,via,'out/wall.json','out/wall.glb');
  if(r.error)return [check('builds',false,r.error)];
  const base=await buildFile(join(start,'wall.json'));
- const {tris}=glbTriangles(r.asset.glb),b=boundsOf(tris),rep=r.asset.report;
+ const {tris}=glbTriangles(r.glb),b=boundsOf(tris);
+ // Colliders and sockets: the build report, or in a GLB delivered without MeshMint the empty nodes whose
+ // extras describe them, as the start GLB has them.
+ const nodes=via==='none'?glbNodes(r.glb):[],rep=via==='none'?{
+  colliders:nodes.filter(n=>n.extras?.kind==='collider'&&n.extras.shape==='box').map(n=>({id:n.name,bounds:boxBounds(n.matrix,n.extras.size)})),
+  sockets:nodes.filter(n=>n.extras?.kind==='socket').map(n=>({id:n.name,tag:n.extras.tag,position:n.position}))}:r.asset.report;
  // Art: no triangle inside the walk-through box; a box fully enclosed by art fails too.
  const blocked=[];
  for(let x=zone.min[0];x<=zone.max[0]+1e-9;x+=0.05)for(let y=zone.min[1];y<=zone.max[1]+1e-9;y+=0.05){

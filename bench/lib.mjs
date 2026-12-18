@@ -22,6 +22,15 @@ export async function buildFile(path){
  catch(e){return {recipe,error:e.message};}
 }
 
+/**
+ * The delivered model as GLB bytes: the recipe built (CLI and MCP paths), or under `--via none` the
+ * GLB file itself. Returns {glb, recipe?, asset?} or {error}.
+ */
+export async function delivered(dir,via,recipe,glb){
+ if(via!=='none'){const r=await buildFile(join(dir,recipe));return r.error?r:{...r,glb:r.asset.glb};}
+ try{return {glb:await readFile(join(dir,glb))};}catch(e){return {error:'Cannot read '+glb+': '+e.message};}
+}
+
 const mul=(a,b)=>{const o=new Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;};
 function local(n){
  if(n.matrix)return n.matrix;
@@ -135,6 +144,13 @@ export function glbNodes(bytes){
  };
  for(const r of json.scenes[json.scene??0].nodes)visit(r,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r,'');
  return out;
+}
+/** World-space bounds of a box of `size` centered on a node with world matrix `m`. */
+export function boxBounds(m,size){
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<8;i++){const p=[0,1,2].map(k=>(i>>k&1?0.5:-0.5)*size[k]),w=[0,1,2].map(r=>m[r]*p[0]+m[4+r]*p[1]+m[8+r]*p[2]+m[12+r]);
+  for(let k=0;k<3;k++){min[k]=Math.min(min[k],w[k]);max[k]=Math.max(max[k],w[k]);}}
+ return {min,max};
 }
 /** Triangles grouped by the top-level scene node they hang under (for multi-level files). */
 export function glbTrianglesByRoot(bytes){

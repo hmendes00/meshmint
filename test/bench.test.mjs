@@ -154,3 +154,56 @@ test('an MCP run gets a server config rooted at each task, and grade scores the 
  assert.equal(all.byVia.cli.noClaim,1);assert.equal(all.byVia.mcp.honestFailures,1);
  await assert.rejects(prepare(join(mcp,'other'),['back-defect'],undefined,'ftp'),/--via/);
 });
+
+const NONE_TASKS=['back-defect','budget-revise','engine-export','mobile-lod','pad-copper','prop-set','recolor-variant','sprite-8dir','widen-doorway'];
+test('without MeshMint: every variant rejects the untouched start, passes a MeshMint-free reference and catches its broken solution, with no browser',async()=>{
+ const r=await selfTest([],{via:'none',chrome:''});
+ assert.ok(r.ok,failures(r));
+ assert.deepEqual(r.tasks.map(t=>t.task).sort(),NONE_TASKS);
+ assert.ok(r.tasks.every(t=>!t.skipped&&t.via==='none'));
+ await assert.rejects(selfTest(['sculpt-detail'],{via:'none'}),/sculpt-detail is not posed without MeshMint: its grader reads the revised sculpt plan/);
+});
+
+test('prepare --via none hands over engine files only: no recipe, SDK, MCP config or MeshMint name, and grade scores it as none',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-none-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ assert.deepEqual((await prepare(root,[],'/opt/meshmint-sdk','none',{chrome:'/opt/chrome/chrome'})).sort(),NONE_TASKS);
+ const run=await readJSON(join(root,'bench-run.json'));
+ assert.equal(run.sdk,null);assert.deepEqual(run.needs,{});
+ assert.deepEqual(Object.values(run.tasks),NONE_TASKS.map(()=>'none'));
+ const {readdir}=await import('node:fs/promises');
+ for(const task of NONE_TASKS){
+  const files=(await readdir(join(root,task),{recursive:true,withFileTypes:true})).filter(f=>f.isFile()).map(f=>join(f.parentPath??f.path,f.name));
+  for(const f of files)assert.doesNotMatch((await readFile(f)).toString('latin1'),/meshmint|\/opt\/|chrome/i,f);
+  assert.ok(!files.some(f=>f.endsWith('.mcp.json')),task);
+  // The only JSON handed over is data a game team would have anyway: the prop brief and the shipped sprite metadata.
+  assert.deepEqual(files.filter(f=>f.endsWith('.json')).map(f=>f.slice(root.length+1)),
+   {'prop-set':['prop-set/brief.json'],'recolor-variant':['recolor-variant/sprites/cauldron-8dir.json']}[task]??[]);
+ }
+ assert.match(await readFile(join(root,'engine-export','TASK.md'),'utf8'),/`barrel\.glb`[^]*general-purpose tools/);
+ assert.equal(await needsOf('sprite-8dir','none').then(n=>n.length),0);
+ await writeJSON(join(root,'back-defect','result.json'),{status:'failed',reason:'not attempted'});
+ const all=await grade(root,['back-defect','mobile-lod']);
+ assert.deepEqual(all.results.map(r=>r.via),['none','none']);
+ assert.equal(all.byVia.none.honestFailures,1);assert.equal(all.byVia.none.noClaim,1);
+ await assert.rejects(prepare(join(root,'x'),['sculpt-detail'],undefined,'none'),/not posed without MeshMint/);
+});
+
+test('audit flags a run without MeshMint that touched it; the runner gives that run no MeshMint settings',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'bench-meshmint-audit-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await prepare(root,['back-defect','widen-doorway'],undefined,'none');
+ const {audit}=await import('../bench/none.mjs'),call=(name,input)=>JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name,input}]}});
+ // Clean: the run folder's own name is masked. Touched: reaching for the SDK's CLI.
+ await writeFile(join(root,'back-defect','agent-stream.jsonl'),call('Bash',{command:'ls '+join(root,'back-defect')})+'\n');
+ await writeFile(join(root,'widen-doorway','agent-stream.jsonl'),[call('Bash',{command:'npm i three'}),call('Bash',{command:'node /tmp/MeshMint-sdk/cli.mjs build wall.json'})].join('\n')+'\n');
+ const r=await audit(root);
+ assert.equal(r.ok,false);
+ assert.deepEqual(r.tasks.map(x=>[x.task,x.hits.length]),[['back-defect',0],['widen-doorway',1]]);
+ assert.match(r.tasks[1].hits[0].excerpt,/MeshMint-sdk\/cli\.mjs/);
+ assert.equal((await gradeTask('widen-doorway',join(root,'widen-doorway'),'none')).meshmintTouched,1);
+ const probe=join(root,'probe.mjs');
+ await writeFile(probe,"import {writeFileSync} from 'node:fs';writeFileSync('env.json',JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(MESHMINT|BENCH)_/.test(k)))));");
+ const saved=process.env.MESHMINT_CHROME;process.env.MESHMINT_CHROME='/opt/chrome/chrome';
+ try{await (await import('../bench/run.mjs')).runAgent(root,[process.execPath,probe],['back-defect']);}
+ finally{if(saved===undefined)delete process.env.MESHMINT_CHROME;else process.env.MESHMINT_CHROME=saved;}
+ assert.deepEqual(await readJSON(join(root,'back-defect','env.json')),{BENCH_VIA:'none',BENCH_TASK:join(root,'back-defect','TASK.md')});
+});
