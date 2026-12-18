@@ -1,6 +1,6 @@
 # Use MeshMint from an agent through MCP
 
-`node cli.mjs mcp` starts a Model Context Protocol server on stdio. An agent
+`npx -y meshmint mcp` (or `node cli.mjs mcp` from an unzipped SDK) starts a Model Context Protocol server on stdio. An agent
 host such as Claude Code or Cursor launches it and gets eight tools: it can
 build, look at and check assets without reading the CLI docs first. The server
 has no dependencies, needs no browser and writes nothing but protocol messages
@@ -9,18 +9,21 @@ to stdout (logs go to stderr).
 ## Connect a client
 
 Claude Code: add `.mcp.json` to the project (or run
-`claude mcp add meshmint -- node /path/to/meshmint-sdk/cli.mjs mcp`):
+`claude mcp add meshmint -- npx -y meshmint mcp`):
 
 ```json
 {
   "mcpServers": {
     "meshmint": {
-      "command": "node",
-      "args": ["/path/to/meshmint-sdk/cli.mjs", "mcp"]
+      "command": "npx",
+      "args": ["-y", "meshmint", "mcp"]
     }
   }
 }
 ```
+
+With an unzipped SDK instead of npm, use `"command": "node"` and
+`"args": ["/path/to/meshmint-sdk/cli.mjs", "mcp"]`.
 
 Other MCP clients (Cursor's `.cursor/mcp.json`, desktop apps, your own) use
 the same `mcpServers` entry. Set the root explicitly when the client does not
@@ -30,8 +33,8 @@ start servers in the project directory:
 {
   "mcpServers": {
     "meshmint": {
-      "command": "node",
-      "args": ["/path/to/meshmint-sdk/cli.mjs", "mcp", "--root", "/path/to/game/assets"]
+      "command": "npx",
+      "args": ["-y", "meshmint", "mcp", "--root", "/path/to/game/assets"]
     }
   }
 }

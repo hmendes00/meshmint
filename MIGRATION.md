@@ -4,7 +4,9 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.87.0
+
+First release on npm (`npm install meshmint`, or `npx meshmint`), under the MIT license.
 
 ### revise and recipe knobs (new)
 - Recipes accept an optional `knobs` block: named numeric parameters with

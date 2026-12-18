@@ -9,7 +9,7 @@ npm ci
 npm run build
 ```
 
-For a ready-to-run SDK ZIP, run `npm run release:zip -- /absolute/path/MeshMint-v0.86.0-SDK.zip`. The ZIP is tested after unpacking and needs no installation or compilation. Run `npm test` to check the source; browser tests can use a Chromium or Chrome Headless Shell binary via `MESHMINT_CHROME` and `MESHMINT_CHROMIUM`. Chromium is only needed for the browser-based workflows.
+For a ready-to-run SDK ZIP, run `npm run release:zip -- /absolute/path/MeshMint-v0.87.0-SDK.zip`. The ZIP is tested after unpacking and needs no installation or compilation. Run `npm test` to check the source; browser tests can use a Chromium or Chrome Headless Shell binary via `MESHMINT_CHROME` and `MESHMINT_CHROMIUM`. Chromium is only needed for the browser-based workflows.
 
 ```sh
 node cli.mjs --version

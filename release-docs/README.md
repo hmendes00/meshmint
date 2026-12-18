@@ -2,7 +2,15 @@
 
 MeshMint is a headless game-asset authoring library. It turns recipes into GLBs, sprite sheets, and layered room previews. The engine owns gameplay.
 
-**Node.js 20 or newer.** Unzip and run. You do not need to install npm dependencies or compile TypeScript. Chromium is optional and used only for WebGL captures, sprite baking, and motion previews.
+**Node.js 20 or newer.** Install from npm, or unzip the SDK and run.
+
+```sh
+npx meshmint --version
+npx meshmint examples/starter-lantern.json lantern-out --strict   # from an unzipped SDK or a copy of its examples
+npm install meshmint   # for the typed API: import {buildAsync} from 'meshmint'
+```
+
+From an unzipped SDK, `node cli.mjs` is the same command as `npx meshmint`. You do not need to install npm dependencies or compile TypeScript. Chromium is optional and used only for WebGL captures, sprite baking, and motion previews.
 
 ```sh
 node cli.mjs --version
