@@ -7,7 +7,7 @@ export async function compileAsync(recipe:Recipe){
  while(nodes.length){
   const a=nodes.pop();
   if(a&&typeof a==='object'&&!seen.has(a)){
-   if('shape' in a&&a.shape==='solid')return compile(recipe,await initSolidKernel());
+   if(('shape' in a&&a.shape==='solid')||'fracture' in a)return compile(recipe,await initSolidKernel());
    seen.add(a);for(const value of Object.values(a))nodes.push(value);
   }
  }

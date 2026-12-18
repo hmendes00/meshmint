@@ -1,0 +1,301 @@
+{
+ "name": "Abandoned stash",
+ "ground": true,
+ "budget": {
+  "triangles": 14000,
+  "materials": 8,
+  "maxSize": [3,1.6,3]
+ },
+ "palette": {
+  "ground": {
+   "color": "#8b8f5c",
+   "roughness": 1
+  },
+  "wood": {
+   "color": "#a87449",
+   "roughness": 0.85
+  },
+  "plank": {
+   "color": "#c08a56",
+   "roughness": 0.85
+  },
+  "iron": {
+   "color": "#4f565e",
+   "roughness": 0.5,
+   "metallic": 0.6
+  },
+  "rivet": {
+   "color": "#9aa1a8",
+   "roughness": 0.4,
+   "metallic": 0.8
+  },
+  "rope": {
+   "color": "#d6bd88",
+   "roughness": 0.95
+  },
+  "stone": {
+   "color": "#9b978e",
+   "roughness": 0.9
+  },
+  "glow": {
+   "color": "#ffd27a",
+   "emissive": "#ffb347"
+  }
+ },
+ "components": {
+  "lantern": [
+   {
+    "id": "base",
+    "shape": "cylinder",
+    "radius": 0.075,
+    "height": 0.025,
+    "sides": 8,
+    "material": "iron",
+    "at": [0,0.0125,0]
+   },
+   {
+    "id": "light",
+    "shape": "cylinder",
+    "radius": 0.055,
+    "height": 0.13,
+    "sides": 8,
+    "material": "glow",
+    "at": [0,0.09,0]
+   },
+   {
+    "id": "cap",
+    "shape": "cylinder",
+    "radius": 0.08,
+    "topRadius": 0.02,
+    "height": 0.07,
+    "sides": 8,
+    "material": "iron",
+    "at": [0,0.19,0]
+   },
+   {
+    "id": "handle",
+    "shape": "sweep",
+    "material": "iron",
+    "radius": 0.008,
+    "sides": 5,
+    "path": [
+     [-0.04,0.22,0],
+     [0,0.27,0],
+     [0.04,0.22,0]
+    ]
+   }
+  ],
+  "stone": [
+   {
+    "id": "body",
+    "shape": "sphere",
+    "radius": 0.07,
+    "sides": 6,
+    "rings": 4,
+    "material": "stone",
+    "scale": [1.3,0.7,1]
+   }
+  ]
+ },
+ "parts": [
+  {
+   "id": "ground",
+   "shape": "cylinder",
+   "radius": 1.4,
+   "height": 0.08,
+   "sides": 24,
+   "material": "ground",
+   "at": [0,0.04,0]
+  },
+  {
+   "id": "barrel",
+   "at": [-0.55,0.08,-0.3],
+   "parts": [
+    {
+     "id": "staves",
+     "shape": "lathe",
+     "material": "wood",
+     "sides": 16,
+     "shade": "smooth",
+     "crease": 30,
+     "profile": [
+      [0,0],
+      [0.3,0],
+      [0.36,0.2],
+      [0.38,0.4],
+      [0.36,0.6],
+      [0.3,0.8],
+      [0,0.8]
+     ]
+    },
+    {
+     "id": "hoop-low",
+     "shape": "sweep",
+     "material": "iron",
+     "closed": true,
+     "radius": 0.018,
+     "sides": 6,
+     "path": [
+      [0.365,0.16,0],
+      [0.3161,0.16,0.1825],
+      [0.1825,0.16,0.3161],
+      [0,0.16,0.365],
+      [-0.1825,0.16,0.3161],
+      [-0.3161,0.16,0.1825],
+      [-0.365,0.16,0],
+      [-0.3161,0.16,-0.1825],
+      [-0.1825,0.16,-0.3161],
+      [0,0.16,-0.365],
+      [0.1825,0.16,-0.3161],
+      [0.3161,0.16,-0.1825]
+     ]
+    },
+    {
+     "id": "hoop-high",
+     "shape": "sweep",
+     "material": "iron",
+     "closed": true,
+     "radius": 0.018,
+     "sides": 6,
+     "path": [
+      [0.335,0.68,0],
+      [0.2901,0.68,0.1675],
+      [0.1675,0.68,0.2901],
+      [0,0.68,0.335],
+      [-0.1675,0.68,0.2901],
+      [-0.2901,0.68,0.1675],
+      [-0.335,0.68,0],
+      [-0.2901,0.68,-0.1675],
+      [-0.1675,0.68,-0.2901],
+      [0,0.68,-0.335],
+      [0.1675,0.68,-0.2901],
+      [0.2901,0.68,-0.1675]
+     ]
+    },
+    {
+     "id": "rivets",
+     "scatter": {
+      "on": "hoop-high",
+      "item": {
+       "shape": "sphere",
+       "radius": 0.014,
+       "sides": 6,
+       "rings": 3,
+       "material": "rivet"
+      },
+      "count": 10,
+      "spacing": 0.15,
+      "seed": 2
+     }
+    },
+    {
+     "id": "lantern",
+     "attach": {
+      "to": "staves",
+      "direction": [0,1,0],
+      "through": [0.1,0.4,0.08],
+      "item": {
+       "use": "lantern"
+      },
+      "align": false,
+      "embed": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "crate",
+   "at": [0.5,0.38,0.25],
+   "rotate": [0,-18,0],
+   "fracture": {
+    "source": {
+     "shape": "solid",
+     "material": "plank",
+     "operation": "subtract",
+     "operands": [
+      {
+       "shape": "box",
+       "size": [0.7,0.6,0.6],
+       "bevel": 0.02
+      },
+      {
+       "shape": "box",
+       "size": [0.6,0.5,0.5]
+      }
+     ]
+    },
+    "planes": [
+     {
+      "at": [0.15,0.12,0],
+      "normal": [0.6,0.75,0.25]
+     },
+     {
+      "at": [-0.2,0.1,0.1],
+      "normal": [-0.3,0.2,1]
+     }
+    ],
+    "gap": 0.012,
+    "explode": 0.03,
+    "remove": {
+     "inside": {
+      "min": [0.1,0.15,-0.4],
+      "max": [0.5,0.5,0.4]
+     }
+    },
+    "colliders": true
+   }
+  },
+  {
+   "id": "rope",
+   "shape": "sweep",
+   "material": "rope",
+   "shade": "smooth",
+   "radius": 0.025,
+   "sides": 8,
+   "twist": 900,
+   "path": [
+    [0.05,0.62,0.1],
+    [-0.12,0.3,0.32],
+    [-0.2,0.11,0.55],
+    [0.05,0.11,0.85],
+    [-0.25,0.11,1.05],
+    [-0.6,0.11,0.9]
+   ]
+  },
+  {
+   "id": "stones",
+   "scatter": {
+    "on": "ground",
+    "item": {
+     "use": "stone"
+    },
+    "count": 14,
+    "spacing": 0.22,
+    "seed": 8,
+    "scale": [0.6,1.5],
+    "tilt": [0,15],
+    "offset": -0.01,
+    "mask": {
+     "facing": {
+      "direction": [0,1,0],
+      "maxAngle": 10
+     }
+    }
+   }
+  }
+ ],
+ "knobs": {
+  "stone-count": {
+   "range": [1,40],
+   "step": 1,
+   "bind": [
+    {
+     "part": "stones",
+     "field": "scatter.count",
+     "round": true
+    }
+   ],
+   "description": "Loose stones on the ground."
+  }
+ }
+}

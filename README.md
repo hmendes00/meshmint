@@ -27,6 +27,7 @@ The second command produces `model.glb`, `report.json`, and orthographic SVG vie
 | Looking at what you built after each edit, without a browser | [CPU preview](examples/PREVIEW.md) |
 | Importing into Godot, Unity, Unreal or three.js with working collision and LODs, no manual fixes | [Engine export](examples/ENGINES.md) |
 | A 3D asset, prop kit, or animation | [Recipe reference](docs/RECIPES.md) |
+| Ropes, rails, rivets, rocks, broken pillars and attached accessories from a few general nodes | [Composable operators](examples/OPERATORS.md) |
 | First-pass silhouettes and exact named mesh edits | [Game forms](examples/FORM-BUILD.md) |
 | One connected low-poly coral, editable source | [Coral growth and fusion](examples/CORAL-GROWTH.md) |
 | A sculpted form with volumes, cuts, and relief | [Hero sculpting](examples/HERO-SCULPT.md) |

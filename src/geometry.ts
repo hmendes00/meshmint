@@ -1,6 +1,7 @@
 import {outlinePath,outlineVertexLimit} from './outline-path.js';
 import {buildEditable} from './editing.js';
 import earcut from './vendor/earcut.js';
+import {sweepMesh} from './sweep.js';
 import type {SolidKernel} from './solid.js';
 import type {Shape, V2, V3, Q, Bounds} from './types.js';
 export type Triangle = readonly [V3,V3,V3];
@@ -181,6 +182,35 @@ function perforated(outline:OutlineLoop,holes:readonly OutlineLoop[],depth:numbe
  if([...edges].some(k=>edgeCount.get(k)!==1)||[...edgeCount].some(([k,n])=>n!==(edges.has(k)?1:2)))throw new GeometryError('holes','Cap does not match the boundary loops. Shift exactly aligned hole edges slightly or split the panel.');
  return t;
 }
+/**
+ * Triangulate a profile with optional holes for sweep caps. Loops come back
+ * outline first (counterclockwise) then holes (clockwise); triangle indices
+ * address the loops concatenated in that order and wind counterclockwise.
+ */
+export function capTriangulation(outline:readonly V2[],holes:readonly (readonly V2[])[],field:string):{loops:V2[][];triangles:[number,number,number][]}{
+ const outer=checkedPolygon(cleanExtrudeLoop(outline),field);
+ if(!holes.length)return {loops:[outer.p],triangles:outer.ears};
+ const rings:V2[][]=[outer.p];
+ for(let i=0;i<holes.length;i++){
+  const where='holes.'+i,parsed=checkedPolygon(cleanExtrudeLoop(holes[i]),where),hole=[...parsed.p].reverse();
+  if(touchingEdges(outer.p,hole)||hole.some(p=>!within(outer.p,p)))throw new GeometryError(where,'The hole must be strictly inside the profile without touching it.');
+  for(let j=1;j<rings.length;j++)if(touchingEdges(rings[j],hole)||within(rings[j],hole[0])||within(hole,rings[j][0]))
+   throw new GeometryError(where,'Holes may not overlap, touch, or nest.');
+  rings.push(hole);
+ }
+ const vertices=rings.flat(),ends:number[]=[];let offset=0;
+ for(const ring of rings.slice(0,-1)){offset+=ring.length;ends.push(offset)}
+ const indices=earcut(vertices.flat(),ends),triangles:[number,number,number][]=[];
+ if(!indices.length)throw new GeometryError('holes','Could not triangulate the profile.');
+ for(let i=0;i<indices.length;i+=3){
+  let [a,b,c]=indices.slice(i,i+3);
+  const area=turn(vertices[a],vertices[b],vertices[c]);
+  if(Math.abs(area)<E)throw new GeometryError('holes','A cap triangle collapsed; move the hole away from the profile edge.');
+  if(area<0)[b,c]=[c,b];
+  triangles.push([a,b,c]);
+ }
+ return {loops:rings,triangles};
+}
 function tube(shape:Extract<Shape,{shape:'tube'}>):Triangle[]{
  const {path,radius,innerRadius=0,sides=12,steps=5}=shape;
  const center:V3[]=[];
@@ -225,6 +255,7 @@ function tube(shape:Extract<Shape,{shape:'tube'}>):Triangle[]{
 }
 export function triangles(s:Shape,kernel?:SolidKernel):Triangle[]{
  if(s.shape==='tube')return tube(s);
+ if(s.shape==='sweep')return sweepMesh(s).faces;
  if(s.shape==='mesh'||(s.shape==='box'&&s.faceOps?.length))return buildEditable(s).triangles;
  if(s.shape==='solid'){
    if(!kernel)throw new GeometryError('operation','Solid modeling needs buildAsync() or a kernel from initSolidKernel().');

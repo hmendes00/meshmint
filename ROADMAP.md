@@ -376,6 +376,15 @@ Rule from here on: `composeGameForm` kinds and new example assets must be
 built from operators. Port `ruin-arch` and `coral-growth` onto them as the
 proof, with byte-identical output or an entry in the migration notes.
 
+**Status: stage 1 done (unreleased).** `sweep`, `scatter`, `fracture` and
+`attach` are recipe nodes, with knobs, `revise`, LOD, preview and engine
+presets working on them unchanged, five examples and
+[examples/OPERATORS.md](examples/OPERATORS.md). The proof so far is one
+ruin-arch chip rebuilt with `fracture`: within 0.09% of the volume, not
+byte-identical (see the migration notes). Stage 2 is `branch` (port
+`coral-growth`) and `loft`; porting a whole `ruin-arch` needs a facet-relief
+step that planar cuts cannot express.
+
 ## Phase 4: adaptive sculpting (L, gated on benchmarks)
 
 A narrow-band sparse grid keeps every level's resolution near the surface. It

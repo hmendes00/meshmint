@@ -4,6 +4,69 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
+## Unreleased
+
+Composable operators, stage 1: `sweep`, `scatter`, `fracture` and `attach`. See examples/OPERATORS.md.
+
+### New recipe nodes (additive)
+- Part shape `sweep`: `path`, `curve` (`catmull-rom`, `linear`, `bezier`),
+  `steps`, `closed`, `profile`/`holes` (extrude format) or `radius`/
+  `innerRadius`/`sides`, `twist`, `taper`, `caps`, `up`, `curveTolerance`.
+  It is also a `solid` operand. `tube` is unchanged.
+- Node kinds `{id, scatter:{...}}`, `{id, fracture:{...}}` and
+  `{id, attach:{...}}`, with `$defs.item` in schema.json. The schema change
+  is additive: every recipe that validated before still validates.
+- Recipes that use none of these build byte-identical GLBs, reports and CLI
+  output to 0.88.0 (all examples checked, plain, with instancing, and with
+  the Godot and Unreal presets).
+
+### Report and output fields (additive)
+- `report.operators` (present only when a recipe uses scatter, fracture or
+  attach): `{kind:'scatter', requested, placed, spacing, candidates, area}`,
+  `{kind:'fracture', cuts, sourceVolume, keptVolume, pieces:[{id, volume,
+  center}], removed:[{volume, center, reason}]}` (centers in the fracture
+  node's frame) and `{kind:'attach', to,
+  point, normal, gap, penetration}` (world space). The CLI and MCP brief
+  reports carry `operators` when present.
+- Scatter copies appear in `report.parts` as `<id>.N` (or `<id>.N/<part>`),
+  and fracture pieces as `<id>.piece-N`. Fracture colliders appear in
+  `report.colliders` as `<id>.piece-N.collider`. The operator node itself is an empty group node
+  with `extras.meshmint.operator`. An attach node becomes its item, under
+  the attach node's id.
+
+### Error and warning codes
+- New errors: `SWEEP`, `SWEEP_PROFILE`, `SWEEP_TWIST`, `SWEEP_TAPER`;
+  `SCATTER`, `SCATTER_ITEM`, `SCATTER_WHERE`, `SCATTER_COUNT`,
+  `SCATTER_TARGET`, `SCATTER_EMPTY`; `FRACTURE`, `FRACTURE_KERNEL`,
+  `FRACTURE_SOURCE`, `FRACTURE_CUTS`, `FRACTURE_LIMIT`, `FRACTURE_EMPTY`;
+  `ATTACH`, `ATTACH_ITEM`, `ATTACH_WHERE`, `ATTACH_TARGET`, `ATTACH_FACE`,
+  `ATTACH_POINT`, `ATTACH_MISS`. Operator fields also use the generic codes
+  `OBJECT`, `ARRAY`, `RANGE`, `DIRECTION`, `BOX`, `UNKNOWN_KEY`, `NUMBER`,
+  `INTEGER`, `BOOLEAN` and `COMPONENT`.
+- New warnings (in `diagnostics`, severity `warning`, so `--strict` stops
+  on them): `SCATTER_SHORT`, `ATTACH_DETACHED`, `ATTACH_INTERPENETRATING`.
+- The `SHAPE` error message now lists `sweep` and the operator node kinds.
+
+### Other changes
+- `fracture` needs the solid kernel: `compileAsync`/`buildAsync`, the CLI
+  and MCP load it for recipes that use it. `build()` without a kernel fails
+  with `FRACTURE_KERNEL`.
+- A LOD level's `sides` cap now also applies to round sweeps (`radius`), to
+  scatter and attach items and to fracture sources. Other shapes are capped
+  as before.
+- MCP `docs`: schema entries `sweep`, `scatter`, `fracture` and `attach`,
+  and the guide topic `operators`.
+
+### Generator replacement: a ruin-arch chip
+`ruinArch` output is unchanged. Rebuilding one chipped voussoir with
+`fracture` (two planes through the moved corner, `remove.inside` around it)
+matches its volume within 0.09%, with a symmetric difference of 1.05% of the
+stone. It is not byte-identical, for three reasons. ruinArch recomputes the
+stone's relief facet after the chip, and planar cuts cannot follow it. The
+cut planes extend past the notch, so the stone comes out as 3 pieces (82
+triangles against 34). And fracture drops face finishes (`surfaces`). The
+generators stay; examples/OPERATORS.md gives the recipe and numbers.
+
 ## 0.88.0
 
 Engine-ready export presets: `--engine godot|unity|unreal|three` on build and lod. See examples/ENGINES.md.

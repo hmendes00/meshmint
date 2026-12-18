@@ -161,6 +161,23 @@ test('outputs never overwrite',async()=>{
  assert.deepEqual(await readFile(join(root,'lantern.json')),await readFile(lantern));
 });
 
+test('operators build through MCP: scatter and attach report what they placed, and the schema documents them',async()=>{
+ const recipe={name:'studded',palette:{wood:'#8a5a32',iron:'#4a4f55'},parts:[
+  {id:'lid',shape:'box',size:[1,.1,.6],material:'wood'},
+  {id:'studs',scatter:{on:'lid',item:{shape:'sphere',radius:.025,sides:8,rings:4,material:'iron'},count:12,spacing:.12,seed:5,mask:{facing:{direction:[0,1,0],maxAngle:5}}}},
+  {id:'handle',attach:{to:'lid',face:'top',item:{shape:'sweep',radius:.015,sides:6,path:[[-.15,0,0],[-.1,.1,0],[.1,.1,0],[.15,0,0]],material:'iron'},embed:.01}}]};
+ const v=structured(await server.call('build',{recipeJson:recipe,out:'ops-1',strict:true,instancing:true}));
+ assert.equal(v.ok,true);
+ assert.deepEqual(v.operators.map(o=>[o.id,o.kind]),[['studs','scatter'],['handle','attach']]);
+ assert.equal(v.operators[0].placed,12);
+ assert.equal((await readFile(join(root,'ops-1','model.glb'))).toString('ascii',0,4),'glTF');
+ const schema=(await server.call('docs',{topic:'schema',entry:'scatter'})).content[0].text;
+ assert.match(schema,/"spacing"/);assert.match(schema,/component use/);
+ assert.match((await server.call('docs',{topic:'schema',entry:'sweep'})).content[0].text,/"twist"/);
+ assert.match((await server.call('docs',{topic:'operators'})).content[0].text,/^# /);
+ refused(await server.call('build',{recipeJson:{...recipe,parts:[recipe.parts[0],{id:'x',scatter:{on:'nope',item:{use:'q'},count:1}}]},out:'ops-2'}),'COMPONENT');
+});
+
 test('patch, lod, checks and docs',async()=>{
  const p=structured(await server.call('patch',{recipe:'lantern.json',parts:[{id:'rib-1',set:{material:'copper'}}],palette:{copper:'#b87333'},out:'next/lantern.json'}));
  assert.deepEqual(p.edits.parts.map(e=>e.id),['rib-1']);assert.equal(p.triangles.after,444);

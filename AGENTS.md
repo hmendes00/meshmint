@@ -4,7 +4,7 @@ This is the ready-to-run SDK. Use Node.js 20+; do not run npm install/build. The
 
 **Agent host with MCP?** `node cli.mjs mcp` serves eight tools (docs, inspect, build, preview, patch, lod, check, revise) over stdio, with the preview image returned inline. See [MCP setup](examples/MCP.md) and the [agent skill](mcp/SKILL.md); the steps below are the same loop.
 
-1. **Pick the output.** 3D: [recipe reference](docs/RECIPES.md). NPC atlas: [Ink NPC](examples/INK-NPC.md). Layered stage: [room layers](examples/LAYERED-ROOM.md) and [room handoff](examples/ROOM-HANDOFF.md).
+1. **Pick the output.** 3D: [recipe reference](docs/RECIPES.md); for ropes, rails, scattered rivets or rocks, broken pieces and attached accessories, use the [composable operators](examples/OPERATORS.md) (`sweep`, `scatter`, `fracture`, `attach`) before writing a generator script. NPC atlas: [Ink NPC](examples/INK-NPC.md). Layered stage: [room layers](examples/LAYERED-ROOM.md) and [room handoff](examples/ROOM-HANDOFF.md).
 If the project supplies a versioned NPC profile, read it with `npc-profile` before authoring. Use [the profile workflow](examples/NPC-PROFILE.md) to keep the same camera, ink, and budgets without copying them into each character.
 
 2. **Triage before generating more.** Build `examples/starter-lantern.json` once, then write your own small recipe. Use stable part, clip, layer, and socket IDs. Give the asset a budget and an intended camera/scale.

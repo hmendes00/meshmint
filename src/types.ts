@@ -25,6 +25,16 @@ export type Shape =
   | { shape:'extrude'; outline:OutlineLoop; holes?: readonly OutlineLoop[]; depth:number; bevel?:number; curveTolerance?:number }
   | { shape:'lathe'; profile:readonly V2[]; sides?:number }
   | { shape:'tube'; path:readonly V3[]; radius:number; innerRadius?:number; sides?:number; steps?:number }
+  /**
+   * A 2D profile swept along a path (the general form of tube). Give an extrude-style
+   * profile (points or an SVG path) or a radius for a circle. Frames are rotation-minimizing,
+   * so the profile never flips; its Y axis starts along `up` (default +Y).
+   */
+  | { shape:'sweep'; path:readonly V3[]; curve?:'linear'|'catmull-rom'|'bezier'; steps?:number; closed?:boolean;
+      profile?:readonly V2[]; holes?:readonly (readonly V2[])[]; radius?:number; innerRadius?:number; sides?:number;
+      /** Degrees of profile rotation from start to end. */ twist?:number;
+      /** Profile scale at the start and end of the path. */ taper?:readonly [number,number];
+      caps?:boolean; up?:V3; curveTolerance?:number }
   /** surface "open" allows boundary edges (cards, leaves, banners); "closed" (default) needs a positive-volume shell. */
   | { shape:'mesh'; vertices:readonly V3[]; faces:readonly MeshFace[]; faceOps?:readonly FaceEdit[]; surface?:'closed'|'open' }
   | { shape:'solid'; operation:BooleanOp; operands:readonly SolidOperand[] };
@@ -47,7 +57,54 @@ export type Group = Transform & { id:string; parts:readonly NodeRecipe[]; mirror
 export type Use = Transform & { id:string; use:string; repeat?: { count:number; step:V3 } };
 export type Socket = Transform & { id:string; socket:string };
 export type Collider = Transform & { id:string; collider:{ box:V3 } };
-export type NodeRecipe = Part | Group | Use | Socket | Collider;
+/** One part or one component use, placed by an operator. The operator sets its id and transform. */
+type DistributiveOmit<T,K extends PropertyKey>=T extends unknown?Omit<T,K>:never;
+export type OperatorItem = DistributiveOmit<Part,'id'|'at'|'rotate'|'scale'|'skin'> | {use:string};
+export type BoxRegion = {min:V3;max:V3};
+/** Seeded placement of copies of an item on a part's surface or inside a box. */
+export type Scatter = Transform & { id:string; scatter:{
+  item:OperatorItem;
+  /** Id of a part to scatter on (its surface, in this node's frame). Or use region. */ on?:string;
+  /** A box to scatter inside; copies stand on +Y. */ region?:BoxRegion;
+  count?:number; /** Copies per square meter of eligible surface (or of the region's XZ footprint). */ density?:number;
+  /** Minimum distance between copies in meters (Poisson-disk). */ spacing?:number;
+  seed?:number; /** Align each copy's +Y to the surface normal (default true). */ align?:boolean;
+  /** Degrees about the normal [min,max] (default [0,360]). */ yaw?:readonly [number,number];
+  /** Uniform scale [min,max] (default [1,1]). */ scale?:readonly [number,number];
+  /** Degrees away from the normal [min,max] (default [0,0]). */ tilt?:readonly [number,number];
+  /** Meters along the normal; negative sinks copies in. */ offset?:number;
+  mask?:{box?:BoxRegion;facing?:{direction:V3;maxAngle:number}};
+}};
+export type FracturePlane = {at:V3;normal:V3};
+/** Seeded planar cuts through a closed solid. Pieces are named `<id>.piece-N`. */
+export type Fracture = Transform & { id:string; fracture:{
+  /** The solid to break, as a part without id (shape, material, shade, ...). */ source:OperatorItem;
+  cuts?:number; planes?:readonly FracturePlane[]; seed?:number;
+  /** 0–1: how far from the center random cuts may pass (default 0.6). */ spread?:number;
+  /** Keep seeded cut normals within maxAngle degrees of direction (default: any direction). */ orient?:{direction:V3;maxAngle:number};
+  /** Crack width in meters: each side of every cut is moved back by half of it. */ gap?:number;
+  /** Move each piece this many meters away from the source center. */ explode?:number;
+  /** Drop pieces whose center lies above or below a height or inside a box. */ remove?:{above?:number;below?:number;inside?:BoxRegion};
+  /** Add a box collider around each kept piece. */ colliders?:boolean;
+}};
+/** Place one item on another part's surface: on a named face at a face coordinate, or where a ray from a direction hits. */
+export type Attach = { id:string; attach:{
+  to:string; item:OperatorItem;
+  face?:string; /** 0–1 across the face's chart, as face UV projection uses it (default [0.5,0.5]). */ uv?:V2;
+  /** Look at the part from this direction; the item goes where that ray first meets the surface. */ direction?:V3;
+  /** The point the ray aims at (default: the part's bounds center). */ through?:V3;
+  align?:boolean; /** Degrees about the normal. */ spin?:number;
+  /** Meters along the normal. */ offset?:number;
+  /** Sink the item's lowest point (local -Y) this deep below the surface. */ embed?:number;
+  /** Uniform item scale. */ scale?:number;
+}};
+export type NodeRecipe = Part | Group | Use | Socket | Collider | Scatter | Fracture | Attach;
+/** What an operator did: requested vs placed copies, fracture pieces and volumes, attach contact. */
+export type OperatorReport =
+  | {id:string;kind:'scatter';requested:number;placed:number;spacing:number;candidates:number;area:number}
+  | {id:string;kind:'fracture';cuts:number;sourceVolume:number;keptVolume:number;
+     pieces:{id:string;volume:number;center:V3}[];removed:{volume:number;center:V3;reason:'above'|'below'|'inside'|'sliver'}[]}
+  | {id:string;kind:'attach';to:string;point:V3;normal:V3;gap:number;penetration:number};
 export type Material = string | {
   color:string; roughness?:number; metallic?:number; texture?:string; uvTile?:number;
   normal?:string; normalScale?:number; orm?:string; occlusionStrength?:number;
@@ -97,6 +154,8 @@ export type Report = {
   /** Part instances built with surface "open". Absent when every part is closed. */
   openParts?:number;
   sockets:SocketFrame[]; colliders:ColliderFrame[];
+  /** Present when the recipe uses scatter, fracture or attach nodes. */
+  operators?:OperatorReport[];
   lights?:readonly PointLightRecipe[];
   animations:{name:string;duration:number;loop:boolean;channels:number;keys:number;targets:string[]}[];
   rigs:{name:string;joints:string[];parts:string[];vertices:number;blendedVertices:number;maxInfluences:number}[];

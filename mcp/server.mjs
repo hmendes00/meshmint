@@ -104,7 +104,7 @@ async function loadRecipe(root,a){
  return k==='recipe'?{recipe:await root.json(a.recipe,'$args.recipe'),source:a.recipe}:{recipe:a.recipeJson,source:'inline recipe'};
 }
 const brief=r=>({name:r.name,triangles:r.triangles,bytes:r.bytes,...(r.instancing?{instancing:r.instancing}:{}),materials:r.materials,textures:r.textures,
- primitives:r.primitives,animations:r.animations,rigs:r.rigs,bounds:roundBounds(r.bounds),diagnostics:r.diagnostics});
+ primitives:r.primitives,animations:r.animations,rigs:r.rigs,bounds:roundBounds(r.bounds),...(r.operators?{operators:r.operators}:{}),diagnostics:r.diagnostics});
 const diagWarnings=list=>(list??[]).filter(d=>d.severity!=='error').map(({code,path,message})=>({code,path,message}));
 function envelope(v){
  return {...v,ok:typeof v.ok==='boolean'?v.ok:true,checked:Array.isArray(v.checked)?v.checked:[],unchecked:Array.isArray(v.unchecked)?v.unchecked:[],warnings:Array.isArray(v.warnings)?v.warnings:[]};
@@ -137,7 +137,7 @@ function compact(s){
 }
 function nodeKind(b){
  const shape=b.properties?.shape?.const;if(shape)return shape;
- for(const k of ['use','socket','collider'])if(b.required?.includes(k))return k;
+ for(const k of ['use','socket','collider','scatter','fracture','attach'])if(b.required?.includes(k))return k;
  return b.required?.includes('parts')?'group':undefined;
 }
 async function docs(a){
@@ -154,7 +154,8 @@ async function docs(a){
   const part=kinds[a.entry]??schema.properties[a.entry];
   if(!part)fail('DOCS_UNKNOWN','$args.entry',`No schema entry ${a.entry}. Use one of: ${[...Object.keys(kinds),...Object.keys(schema.properties)].join(', ')}.`);
   const body=compact(part);
-  return {text:`Schema for ${a.entry} (child "parts" and solid "operands" refer to the node and operand definitions):\n`+JSON.stringify(body,null,1),value:{ok:true,topic,entry:a.entry}};
+  const item=['scatter','fracture','attach'].includes(a.entry)?'\nAn operator "item" (and fracture "source") is one component use {"use":"name"} or one part without id, at, rotate, scale or skin; give the shape\'s own fields as in its node kind. See docs topic operators.':'';
+  return {text:`Schema for ${a.entry} (child "parts" and solid "operands" refer to the node and operand definitions):\n`+JSON.stringify(body,null,1)+item,value:{ok:true,topic,entry:a.entry}};
  }
  if(topic==='index'){
   const rows=[];
@@ -412,8 +413,8 @@ const ENGINE_PARAM={type:'string',enum:['godot','unity','unreal','three'],descri
 const outDir='A new directory for the files, relative to the server root. It must not exist yet: outputs never overwrite. Use a fresh name each call (build-1, build-2, ...).';
 export const TOOLS=[
  {name:'docs',title:'Read MeshMint guides',
-  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, solid, mesh, group, use, socket, collider) or a recipe key (palette, budget, clips) gives the exact fields. Topic "revise" explains knobs and constraint-aware revision. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
-  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, agents, revise, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
+  description:'Read a MeshMint guide or the recipe schema. Call it first in a new session: topic "skill" teaches the working loop, "recipes" the recipe format, and "schema" with entry set to a node kind (box, cylinder, sphere, extrude, lathe, tube, sweep, solid, mesh, group, use, socket, collider, scatter, fracture, attach) or a recipe key (palette, budget, clips) gives the exact fields. Topic "operators" explains sweep, scatter, fracture and attach, which compose cables, rails, rivets, rocks, ruins and accessories from a few general nodes. Topic "revise" explains knobs and constraint-aware revision. Topic "index" lists every guide (preview, lod-review, mesh-clearance, asset-assurance, ...). Returns markdown text. Reads nothing in your project.',
+  inputSchema:{type:'object',properties:{topic:{type:'string',description:'Guide name, default "index". Common: skill, recipes, schema, operators, agents, revise, preview, lod-review, mesh-clearance, route-clearance, asset-assurance, cli.'},
    entry:{type:'string',description:'With topic "schema": a node kind or recipe key.'}},additionalProperties:false},
   annotations:{readOnlyHint:true,openWorldHint:false},run:(root,a)=>docs(a)},
  {name:'inspect',title:'Compile a recipe and report',

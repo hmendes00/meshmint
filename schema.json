@@ -2596,6 +2596,483 @@
               "maximum": 180
             },
             "shape": {
+              "const": "sweep"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2,
+              "maxItems": 256,
+              "description": "Centerline points. With curve \"bezier\": anchor, control, control, anchor, ... (3k+1 points; 3k when closed)."
+            },
+            "curve": {
+              "enum": [
+                "linear",
+                "catmull-rom",
+                "bezier"
+              ],
+              "default": "catmull-rom",
+              "description": "linear keeps corners (mitered); catmull-rom (centripetal) passes through every point; bezier uses control points."
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "Samples per segment. Default 1 for linear, 8 otherwise."
+            },
+            "closed": {
+              "type": "boolean",
+              "description": "Join the last point back to the first. A closed sweep has no caps; twist must be whole turns and taper equal."
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 3,
+                  "maxItems": 512
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192,
+                  "description": "One closed local-XY path using explicit absolute M, L, Q, C and Z commands."
+                }
+              ],
+              "description": "The cross-section, as an extrude outline: points or one closed SVG path. Profile X runs to the side of the path, Y along up."
+            },
+            "holes": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "minItems": 3,
+                    "maxItems": 512
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "One closed local-XY path using explicit absolute M, L, Q, C and Z commands."
+                  }
+                ]
+              },
+              "minItems": 0,
+              "maxItems": 16,
+              "description": "Hollow loops inside the profile."
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.0001,
+              "maximum": 10000,
+              "description": "A circular profile instead of an outline."
+            },
+            "innerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "With radius: a hollow pipe."
+            },
+            "sides": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 48,
+              "description": "With radius: segments around the circle (default 12)."
+            },
+            "twist": {
+              "type": "number",
+              "minimum": -36000,
+              "maximum": 36000,
+              "description": "Degrees the profile turns from start to end."
+            },
+            "taper": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "Profile scale at the start and at the end of the path."
+            },
+            "caps": {
+              "type": "boolean",
+              "default": true,
+              "description": "Close open ends. false leaves an open surface."
+            },
+            "up": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Where the profile Y axis starts (default +Y). Frames then follow the path without flipping."
+            },
+            "curveTolerance": {
+              "type": "number",
+              "minimum": 1e-05,
+              "maximum": 100,
+              "default": 0.002
+            },
+            "uv": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "auto",
+                    "xy",
+                    "xz",
+                    "yz",
+                    "cylindrical",
+                    "face"
+                  ]
+                },
+                "repeat": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 128
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "offset": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -128,
+                    "maximum": 128
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "rotate": {
+                  "type": "number",
+                  "minimum": -3600,
+                  "maximum": 3600
+                },
+                "region": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "minItems": 4,
+                  "maxItems": 4
+                }
+              }
+            },
+            "skin": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "rig": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                    },
+                    "joint": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                    }
+                  },
+                  "required": [
+                    "rig",
+                    "joint"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "rig": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                    },
+                    "axis": {
+                      "enum": [
+                        "x",
+                        "y",
+                        "z"
+                      ]
+                    },
+                    "blend": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "minItems": 2,
+                      "maxItems": 64
+                    },
+                    "space": {
+                      "enum": [
+                        "local",
+                        "bind"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "rig",
+                    "axis",
+                    "blend"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "rig": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                    },
+                    "weights": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"
+                            },
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "minItems": 1,
+                        "maxItems": 4
+                      },
+                      "minItems": 4,
+                      "maxItems": 4096
+                    }
+                  },
+                  "required": [
+                    "rig",
+                    "weights"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "material",
+            "shape",
+            "path"
+          ],
+          "additionalProperties": false,
+          "description": "A 2D profile swept along a polyline or spline with twist and taper; the general form of tube. Give profile or radius."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[^~]+$"
+            },
+            "at": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotate": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scale": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "material": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "shade": {
+              "enum": [
+                "flat",
+                "smooth"
+              ]
+            },
+            "crease": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 180
+            },
+            "shape": {
               "const": "solid"
             },
             "operation": {
@@ -3261,6 +3738,795 @@
             "faces"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[^~]+$"
+            },
+            "at": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotate": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scale": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scatter": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "$ref": "#/$defs/item"
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "Id of a part in the same parts list or component. Copies go on its surface."
+                },
+                "region": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Instead of on: copies go inside this box and stand on +Y."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                },
+                "density": {
+                  "type": "number",
+                  "minimum": 0.0001,
+                  "maximum": 100000,
+                  "description": "Instead of count: copies per square meter of eligible surface (of the XZ footprint for a region)."
+                },
+                "spacing": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000,
+                  "description": "Minimum distance between copies (Poisson-disk). A shortfall is reported as SCATTER_SHORT."
+                },
+                "seed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "default": 1
+                },
+                "align": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Turn each copy's +Y to the surface normal."
+                },
+                "yaw": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -3600,
+                      "maximum": 3600
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -3600,
+                      "maximum": 3600
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Degrees about the normal, default [0, 360]: [min, max]."
+                },
+                "scale": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 100
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 100
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Uniform scale, default [1, 1]: [min, max]."
+                },
+                "tilt": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Degrees leaning away from the normal, default [0, 0]: [min, max]."
+                },
+                "offset": {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000,
+                  "description": "Meters along the normal; negative sinks copies in."
+                },
+                "mask": {
+                  "type": "object",
+                  "properties": {
+                    "box": {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "max": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false,
+                      "description": "An axis-aligned box in the node's frame."
+                    },
+                    "facing": {
+                      "type": "object",
+                      "properties": {
+                        "direction": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "description": "A nonzero direction; it is normalized."
+                        },
+                        "maxAngle": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 180
+                        }
+                      },
+                      "required": [
+                        "direction",
+                        "maxAngle"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Only faces within maxAngle degrees of direction, e.g. [0,1,0] and 30 for upward-facing."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "item"
+              ],
+              "additionalProperties": false,
+              "description": "Seeded placement of copies of one part or component. Give on or region, and count or density. Copies are named <id>.0, <id>.1, ..."
+            }
+          },
+          "required": [
+            "id",
+            "scatter"
+          ],
+          "additionalProperties": false,
+          "description": "A scatter node: a group of placed copies."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[^~]+$"
+            },
+            "at": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotate": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scale": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "fracture": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/item"
+                    }
+                  ],
+                  "description": "The closed part to break (no component, no surfaces)."
+                },
+                "cuts": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12,
+                  "description": "Seeded random planes."
+                },
+                "planes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "normal": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "number",
+                            "minimum": -10000,
+                            "maximum": 10000
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "description": "A nonzero direction; it is normalized."
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "normal"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "description": "Explicit planes in the node's frame. At most 12 planes in total with cuts."
+                },
+                "seed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "default": 1
+                },
+                "spread": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "default": 0.6,
+                  "description": "How far from the source center seeded cuts may pass, as a fraction of its half size."
+                },
+                "orient": {
+                  "type": "object",
+                  "properties": {
+                    "direction": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "A nonzero direction; it is normalized."
+                    },
+                    "maxAngle": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180
+                    }
+                  },
+                  "required": [
+                    "direction",
+                    "maxAngle"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Keep seeded cut normals within maxAngle degrees of direction, e.g. [0,1,0] and 40 for breaks across a column."
+                },
+                "gap": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Crack width in meters."
+                },
+                "explode": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Move each piece this far away from the source center."
+                },
+                "remove": {
+                  "type": "object",
+                  "properties": {
+                    "above": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "below": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "inside": {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "max": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -10000,
+                              "maximum": 10000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false,
+                      "description": "An axis-aligned box in the node's frame."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Drop pieces whose center is above or below a height, or inside a box."
+                },
+                "colliders": {
+                  "type": "boolean",
+                  "description": "Add a box collider around each kept piece."
+                }
+              },
+              "required": [
+                "source"
+              ],
+              "additionalProperties": false,
+              "description": "Planar cuts through a closed solid with the solid kernel (buildAsync). Pieces are named <id>.piece-N, lowest first."
+            }
+          },
+          "required": [
+            "id",
+            "fracture"
+          ],
+          "additionalProperties": false,
+          "description": "A fracture node: a group of solid pieces."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[^~]+$"
+            },
+            "attach": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "Id of a part in the same parts list or component."
+                },
+                "item": {
+                  "$ref": "#/$defs/item"
+                },
+                "face": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "A named face of an un-beveled box or mesh (see the faces command)."
+                },
+                "uv": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "With face: [u, v] across the face, as face UV projection uses it. Default [0.5, 0.5]."
+                },
+                "direction": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "Instead of face: look at the part from this direction; the item goes where the ray first meets the surface."
+                },
+                "through": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "With direction: the point the ray aims at. Default: the part's bounds center."
+                },
+                "align": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Turn the item's +Y to the surface normal."
+                },
+                "spin": {
+                  "type": "number",
+                  "minimum": -3600,
+                  "maximum": 3600,
+                  "description": "Degrees about the normal."
+                },
+                "offset": {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 100,
+                  "description": "Meters along the normal."
+                },
+                "embed": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Sink the item's lowest point this deep below the surface."
+                },
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 100,
+                  "description": "Uniform item scale."
+                }
+              },
+              "required": [
+                "to",
+                "item"
+              ],
+              "additionalProperties": false,
+              "description": "Place one part or component on another part's surface. The report gives the contact gap; ATTACH_DETACHED and ATTACH_INTERPENETRATING warn when it misses."
+            }
+          },
+          "required": [
+            "id",
+            "attach"
+          ],
+          "additionalProperties": false,
+          "description": "An attach node: it becomes the placed item, under the same id."
         }
       ]
     },
@@ -4082,6 +5348,279 @@
               "maxItems": 3
             },
             "shape": {
+              "const": "sweep"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2,
+              "maxItems": 256,
+              "description": "Centerline points. With curve \"bezier\": anchor, control, control, anchor, ... (3k+1 points; 3k when closed)."
+            },
+            "curve": {
+              "enum": [
+                "linear",
+                "catmull-rom",
+                "bezier"
+              ],
+              "default": "catmull-rom",
+              "description": "linear keeps corners (mitered); catmull-rom (centripetal) passes through every point; bezier uses control points."
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "Samples per segment. Default 1 for linear, 8 otherwise."
+            },
+            "closed": {
+              "type": "boolean",
+              "description": "Join the last point back to the first. A closed sweep has no caps; twist must be whole turns and taper equal."
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 3,
+                  "maxItems": 512
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192,
+                  "description": "One closed local-XY path using explicit absolute M, L, Q, C and Z commands."
+                }
+              ],
+              "description": "The cross-section, as an extrude outline: points or one closed SVG path. Profile X runs to the side of the path, Y along up."
+            },
+            "holes": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "minItems": 3,
+                    "maxItems": 512
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "One closed local-XY path using explicit absolute M, L, Q, C and Z commands."
+                  }
+                ]
+              },
+              "minItems": 0,
+              "maxItems": 16,
+              "description": "Hollow loops inside the profile."
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.0001,
+              "maximum": 10000,
+              "description": "A circular profile instead of an outline."
+            },
+            "innerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "With radius: a hollow pipe."
+            },
+            "sides": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 48,
+              "description": "With radius: segments around the circle (default 12)."
+            },
+            "twist": {
+              "type": "number",
+              "minimum": -36000,
+              "maximum": 36000,
+              "description": "Degrees the profile turns from start to end."
+            },
+            "taper": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "Profile scale at the start and at the end of the path."
+            },
+            "caps": {
+              "type": "boolean",
+              "default": true,
+              "description": "Close open ends. false leaves an open surface."
+            },
+            "up": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Where the profile Y axis starts (default +Y). Frames then follow the path without flipping."
+            },
+            "curveTolerance": {
+              "type": "number",
+              "minimum": 1e-05,
+              "maximum": 100,
+              "default": 0.002
+            }
+          },
+          "required": [
+            "shape",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotate": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scale": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "shape": {
               "const": "solid"
             },
             "operation": {
@@ -4268,6 +5807,132 @@
             "faces"
           ],
           "additionalProperties": false
+        }
+      ]
+    },
+    "item": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "use": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "use"
+          ],
+          "additionalProperties": false,
+          "description": "One component use."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "enum": [
+                "box",
+                "cylinder",
+                "sphere",
+                "extrude",
+                "lathe",
+                "tube",
+                "sweep",
+                "solid",
+                "mesh"
+              ]
+            },
+            "material": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "shade": {
+              "enum": [
+                "flat",
+                "smooth"
+              ]
+            },
+            "crease": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 180
+            },
+            "uv": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "auto",
+                    "xy",
+                    "xz",
+                    "yz",
+                    "cylindrical",
+                    "face"
+                  ]
+                },
+                "repeat": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 128
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "offset": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -128,
+                    "maximum": 128
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "rotate": {
+                  "type": "number",
+                  "minimum": -3600,
+                  "maximum": 3600
+                },
+                "region": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "minItems": 4,
+                  "maxItems": 4
+                }
+              }
+            }
+          },
+          "required": [
+            "shape",
+            "material"
+          ],
+          "description": "One part without id, at, rotate, scale or skin: the shape's own fields as in its node kind. The operator names and places it."
         }
       ]
     }

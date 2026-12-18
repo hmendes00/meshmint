@@ -1,0 +1,187 @@
+{
+ "name": "Moss slime",
+ "ground": true,
+ "budget": {
+  "triangles": 5000,
+  "materials": 6,
+  "maxSize": [1.4,1.4,1.4]
+ },
+ "palette": {
+  "slime": {
+   "color": "#7fbf6a",
+   "roughness": 0.4
+  },
+  "eye": {
+   "color": "#f4f1e6",
+   "roughness": 0.3
+  },
+  "pupil": {
+   "color": "#1f2328",
+   "roughness": 0.3
+  },
+  "horn": {
+   "color": "#e3d3b0",
+   "roughness": 0.7
+  },
+  "hat": {
+   "color": "#5b4a8a",
+   "roughness": 0.8
+  },
+  "band": {
+   "color": "#d9a441",
+   "roughness": 0.6
+  }
+ },
+ "components": {
+  "eye": [
+   {
+    "id": "white",
+    "shape": "sphere",
+    "radius": 0.11,
+    "sides": 12,
+    "rings": 8,
+    "material": "eye",
+    "shade": "smooth"
+   },
+   {
+    "id": "pupil",
+    "shape": "sphere",
+    "radius": 0.06,
+    "sides": 10,
+    "rings": 6,
+    "material": "pupil",
+    "shade": "smooth",
+    "at": [0,0.088,0],
+    "scale": [1,0.5,1]
+   }
+  ],
+  "hat": [
+   {
+    "id": "brim",
+    "shape": "cylinder",
+    "radius": 0.24,
+    "height": 0.03,
+    "sides": 16,
+    "material": "hat",
+    "at": [0,0.015,0]
+   },
+   {
+    "id": "band",
+    "shape": "cylinder",
+    "radius": 0.15,
+    "height": 0.05,
+    "sides": 16,
+    "material": "band",
+    "at": [0,0.055,0]
+   },
+   {
+    "id": "crown",
+    "shape": "cylinder",
+    "radius": 0.14,
+    "topRadius": 0.02,
+    "height": 0.32,
+    "sides": 16,
+    "material": "hat",
+    "at": [0,0.19,0]
+   }
+  ]
+ },
+ "parts": [
+  {
+   "id": "body",
+   "shape": "sphere",
+   "radius": 0.5,
+   "sides": 20,
+   "rings": 12,
+   "material": "slime",
+   "shade": "smooth",
+   "scale": [1.15,0.85,1],
+   "at": [0,0.42,0]
+  },
+  {
+   "id": "eye-left",
+   "attach": {
+    "to": "body",
+    "direction": [-0.34,0.3,1],
+    "item": {
+     "use": "eye"
+    },
+    "embed": 0.05,
+    "scale": 1.2
+   }
+  },
+  {
+   "id": "eye-right",
+   "attach": {
+    "to": "body",
+    "direction": [0.34,0.3,1],
+    "item": {
+     "use": "eye"
+    },
+    "embed": 0.05,
+    "scale": 1.2
+   }
+  },
+  {
+   "id": "horn-left",
+   "attach": {
+    "to": "body",
+    "direction": [-0.75,0.8,0.1],
+    "item": {
+     "shape": "cylinder",
+     "radius": 0.07,
+     "topRadius": 0,
+     "height": 0.26,
+     "sides": 8,
+     "material": "horn"
+    },
+    "embed": 0.04
+   }
+  },
+  {
+   "id": "horn-right",
+   "attach": {
+    "to": "body",
+    "direction": [0.75,0.8,0.1],
+    "item": {
+     "shape": "cylinder",
+     "radius": 0.07,
+     "topRadius": 0,
+     "height": 0.26,
+     "sides": 8,
+     "material": "horn"
+    },
+    "embed": 0.04
+   }
+  },
+  {
+   "id": "hat",
+   "attach": {
+    "to": "body",
+    "direction": [0,1,-0.15],
+    "item": {
+     "use": "hat"
+    },
+    "embed": 0.01,
+    "spin": 15
+   }
+  }
+ ],
+ "knobs": {
+  "eye-depth": {
+   "range": [0,0.1],
+   "step": 0.005,
+   "bind": [
+    {
+     "part": "eye-left",
+     "field": "attach.embed"
+    },
+    {
+     "part": "eye-right",
+     "field": "attach.embed"
+    }
+   ],
+   "description": "How deep the eyes sit in the body."
+  }
+ }
+}

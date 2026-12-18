@@ -16,6 +16,7 @@ Look at the asset after every edit: `node cli.mjs preview recipe.json look-1` wr
 | `extrude` | XY `outline`, `depth`, optional `holes` or convex `bevel` (not both) |
 | `lathe` | bottom-to-top `profile` as [radius,Y], `sides` |
 | `tube` | `path`, `radius`, optional `innerRadius`, `sides`, `steps` |
+| `sweep` | `path` with `curve`, plus an extrude-format `profile` (or `radius`); optional `twist`, `taper`, `closed`, `caps` |
 | `solid` | `operation` of union, subtract or intersection, plus `operands` |
 | `mesh` | `vertices` and named `faces` for authored topology; `surface:"open"` for cards and foliage |
 | Group (no shape field) | `id`, `parts`, optional `pivot` and `mirror` |
@@ -37,6 +38,17 @@ Authored `mesh` parts are closed by default: every edge joins two faces with opp
   "vertices":[[-0.5,0,0],[0.5,0,0],[0.5,1.4,0],[-0.5,1.4,0]],
   "faces":[{"id":"card","vertices":[0,1,2,3]}]}]}
 ```
+
+## Operators: sweep, scatter, fracture, attach
+
+Four general nodes compose detail that would otherwise need a generator. All are deterministic, report what they did in `report.operators`, and work with knobs, `revise`, `preview`, `lod` and `--engine`. See the [operators guide](../examples/OPERATORS.md) and its five examples.
+
+- `sweep` (a shape) runs a profile along a path: ropes, rails, hoops, pipes. Frames never flip, and `closed:true` makes a seamless loop.
+- `{"id":"rivets","scatter":{"on":"lid","item":{...},"count":12,"spacing":0.1,"seed":3}}` places seeded copies on a part's surface or in a `region`, with Poisson-disk `spacing`, random `yaw`/`scale`/`tilt` and a `mask`. It warns `SCATTER_SHORT` when fewer fit, and instances with `--instancing`.
+- `{"id":"pillar","fracture":{"source":{...},"cuts":4,"seed":2,"gap":0.01,"remove":{"above":1.2}}}` cuts a closed part into solid pieces `pillar.piece-N`, with optional `colliders`.
+- `{"id":"eye","attach":{"to":"head","direction":[0,0,1],"item":{...},"embed":0.02}}` seats one item on a named `face` or where a ray meets the surface. It reports the contact gap and warns `ATTACH_DETACHED` or `ATTACH_INTERPENETRATING`.
+
+An `item` or `source` is one part without `id` or transform, or `{"use":"component"}`; targets live in the operator's own `parts` list or component.
 
 ## Materials, budgets, and component kits
 

@@ -14,7 +14,11 @@ a new build, never an edit of the exported file.
 1. **Learn the format once.** `docs` with topic `recipes`, then `schema` with
    `entry` set to the shapes you need (`box`, `cylinder`, `lathe`, `extrude`,
    `group`, ...). Coordinates are meters, +Y up, +Z front. Rotations are
-   degrees.
+   degrees. For ropes, rails and hoops use a `sweep`; for many small copies
+   (rivets, rocks, grass) a `scatter`; for broken props a `fracture`; to seat
+   eyes, handles or hats on a surface an `attach`. `docs` topic `operators`
+   explains them. Read `operators` in the build result: placed vs requested
+   copies, fracture pieces, and attach contact gaps.
 2. **Write a small recipe file.** A few named parts with stable ids, a
    palette, `"ground": true` for props that sit on the floor, and a `budget`
    (triangles, materials, size). Build it before adding detail.

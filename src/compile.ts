@@ -5,7 +5,9 @@ import {prepareSkins,type Binding,type Skin} from './skin.js';
 import type {GpuInstance} from './instancing.js';
 import {clipsOf,type Clip} from './animation.js';
 import type {SolidKernel} from './solid.js';
-import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report} from './types.js';
+import type {Recipe,PointLightRecipe,Part,FaceEdit,FaceTopology,FaceSurface,UVOptions,V2,V3,Q,Diagnostic,Report,OperatorReport} from './types.js';
+import {sweepMesh,type SweepMesh} from './sweep.js';
+import {attach,fracture,indexFrames,measureAttach,mirrorRotation,operatorOf,scatter,type AttachRecord,type OperatorContext} from './operators.js';
 import {GeometryError,bounds,cross,dot,minus,mul,plus,quat,rotate,times,triangles,unit,zero} from './geometry.js';
 export type Mesh={ positions:Float32Array; normals:Float32Array; colors?:Float32Array; uvs?:Float32Array; compactUV?:true; uvs2?:Float32Array; tangents?:Float32Array; jointIndices?:Uint8Array; jointWeights?:Float32Array; compactWeights?:true; smooth?:boolean; surface?:'open'; indices:Uint16Array|Uint32Array; material:number; name:string; topology?:FaceTopology; triangleMaterials?:Uint16Array };
 export type Mat={name:string;color:string;roughness:number;metallic:number;texture?:number;uvTile?:number;normal?:number;normalScale?:number;orm?:number;occlusionStrength?:number;emissive?:string;emissiveMap?:number;alphaMode?:'OPAQUE'|'MASK'|'BLEND';alphaCutoff?:number;opacity?:number;doubleSided?:boolean};
@@ -55,7 +57,7 @@ function surfaceRules(raw:unknown,path:string):Readonly<Record<string,FaceSurfac
  }
  return Object.fromEntries(Object.entries(out).sort(([a],[b])=>a<b?-1:a>b?1:0));
 }
-const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],solid:['operation','operands'],mesh:['vertices','faces','faceOps','surface']};
+const table:Record<string,string[]>={box:['size','bevel','faceOps'],cylinder:['radius','height','topRadius','sides'],sphere:['radius','sides','rings'],extrude:['outline','holes','depth','bevel','curveTolerance'],lathe:['profile','sides'],tube:['path','radius','innerRadius','sides','steps'],sweep:['path','curve','steps','closed','profile','holes','radius','innerRadius','sides','twist','taper','caps','up','curveTolerance'],solid:['operation','operands'],mesh:['vertices','faces','faceOps','surface']};
 function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth=0,tally={nodes:0}):Part{
  if(++tally.nodes>256)error('LIMIT',p,'A solid assembly can contain at most 256 operand nodes.');
  const f={id,material};
@@ -108,13 +110,15 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
   return {...f,shape:'solid',operation,operands};
  }
  if(x.shape==='sphere')return {...f,shape:'sphere',radius:positive(x.radius,p+'.radius'),sides,rings:x.rings===undefined?8:int(x.rings,p+'.rings',2,32)};
+ const outlineLoop=(tolerance:number)=>(v:unknown,at:string):V2[]=>{
+  if(typeof v!=='string')return arr(v,at,3,outlineVertexLimit).map((q,i)=>xy(q,at+'.'+i));
+  try{return outlinePath(v,tolerance);}
+  catch(e){return error('OUTLINE_PATH',at,`Part ${JSON.stringify(id)}: ${e instanceof Error?e.message:'Invalid outline path.'}`);}
+ };
+ if(x.shape==='sweep')return sweepShape(x,p,f,outlineLoop);
  if(x.shape==='extrude'){
    const tolerance=x.curveTolerance===undefined?.002:num(x.curveTolerance,p+'.curveTolerance',.00001,100);
-   const loop=(v:unknown,at:string):V2[]=>{
-    if(typeof v!=='string')return arr(v,at,3,outlineVertexLimit).map((q,i)=>xy(q,at+'.'+i));
-    try{return outlinePath(v,tolerance);}
-    catch(e){return error('OUTLINE_PATH',at,`Part ${JSON.stringify(id)}: ${e instanceof Error?e.message:'Invalid outline path.'}`);}
-   };
+   const loop=outlineLoop(tolerance);
    const holes=x.holes===undefined?[]:arr(x.holes,p+'.holes',0,16).map((v,i)=>loop(v,p+'.holes.'+i));
    if(holes.length&&amount)error('BEVEL',p+'.bevel','Beveled extrusions do not yet support holes. Leave the frame unbeveled or bevel separate trim pieces.');
    if(holes.reduce((sum,h)=>sum+h.length,0)>1024)error('LIMIT',p+'.holes','Use at most 1,024 total hole vertices.');
@@ -126,7 +130,42 @@ function shape(x:Record<string,unknown>,p:string,id:string,material:string,depth
   for(let j=1;j<profile.length;j++)if(profile[j][1]<profile[j-1][1]||(profile[j][0]===profile[j-1][0]&&profile[j][1]===profile[j-1][1]))error('PROFILE',p+'.profile.'+j,'List the profile from bottom to top with distinct points. Use a mesh for profiles that return to lower heights.');
   return {...f,shape:'lathe',profile,sides};
  }
- return error('SHAPE',p+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, solid, or mesh.');
+ return error('SHAPE',p+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh.');
+}
+function sweepShape(x:Record<string,unknown>,p:string,f:{id:string;material:string},outlineLoop:(tolerance:number)=>(v:unknown,at:string)=>V2[]):Part{
+ const curve=x.curve===undefined?undefined:x.curve==='linear'||x.curve==='catmull-rom'||x.curve==='bezier'?x.curve:error('SWEEP',p+'.curve','Choose linear, catmull-rom (default) or bezier.');
+ const path=arr(x.path,p+'.path',2,256).map((q,i)=>vec(q,p+'.path.'+i));
+ const steps=x.steps===undefined?undefined:int(x.steps,p+'.steps',1,64);
+ const flag=(k:string)=>x[k]===undefined?undefined:typeof x[k]==='boolean'?x[k] as boolean:error('BOOLEAN',p+'.'+k,'Expected true or false.');
+ const closed=flag('closed'),caps=flag('caps');
+ if(closed&&caps!==undefined)error('SWEEP',p+'.caps','A closed sweep has no ends to cap. Remove caps.');
+ if((x.profile===undefined)===(x.radius===undefined))error('SWEEP_PROFILE',p+'.profile','Give a profile outline or a radius (a circle), not both.');
+ const tolerance=x.curveTolerance===undefined?undefined:num(x.curveTolerance,p+'.curveTolerance',.00001,100);
+ const loop=outlineLoop(tolerance??.002);
+ let shape:Record<string,unknown>;
+ if(x.profile!==undefined){
+  for(const k of ['sides','innerRadius'])if(x[k]!==undefined)error('SWEEP_PROFILE',p+'.'+k,k+' goes with radius. With a profile, draw the outline (and holes) instead.');
+  const holes=x.holes===undefined?[]:arr(x.holes,p+'.holes',0,16).map((v,i)=>loop(v,p+'.holes.'+i));
+  shape={profile:loop(x.profile,p+'.profile'),...(holes.length?{holes}:{})};
+ }else{
+  if(x.holes!==undefined)error('SWEEP_PROFILE',p+'.holes','holes go with profile. With radius, use innerRadius for a hollow pipe.');
+  const radius=positive(x.radius,p+'.radius'),innerRadius=x.innerRadius===undefined?0:num(x.innerRadius,p+'.innerRadius',0,radius);
+  if(innerRadius>0&&radius-innerRadius<.0001)error('SWEEP',p+'.innerRadius','Leave at least 0.0001 m wall thickness.');
+  shape={radius,...(innerRadius?{innerRadius}:{}),...(x.sides!==undefined?{sides:int(x.sides,p+'.sides',3,48)}:{})};
+ }
+ const twist=x.twist===undefined?undefined:num(x.twist,p+'.twist',-36000,36000);
+ if(closed&&twist!==undefined&&Math.abs(twist/360-Math.round(twist/360))>1e-9)error('SWEEP_TWIST',p+'.twist','A closed sweep must twist by whole turns (a multiple of 360) so its seam meets.');
+ const taper=x.taper===undefined?undefined:arr(x.taper,p+'.taper',2,2).map((v,i)=>num(v,p+'.taper.'+i,.001,100)) as unknown as readonly [number,number];
+ if(closed&&taper&&taper[0]!==taper[1])error('SWEEP_TAPER',p+'.taper','A closed sweep has no start or end; use equal taper values.');
+ const up=x.up===undefined?undefined:vec(x.up,p+'.up');
+ if(up&&Math.hypot(...up)<1e-9)error('SWEEP',p+'.up','Use a nonzero up direction.');
+ const n=path.length,mode=curve??'catmull-rom',per=steps??(mode==='linear'?1:8);
+ const segments=mode==='bezier'?Math.max(1,Math.floor((closed?n:n-1)/3)):closed?n:n-1;
+ const loops=shape.profile?[shape.profile as V2[],...((shape.holes as V2[][]|undefined)??[])]:[[],...(shape.innerRadius?[[]]:[])].map(()=>new Array((shape.sides as number|undefined)??12));
+ const points=loops.reduce((a,l)=>a+l.length,0),rings=segments*per+(closed?0:1);
+ if(2*(closed?rings:rings-1)*points+2*(points+2*loops.length)>80000)error('LIMIT',p+'.steps','This sweep exceeds 80,000 triangles. Reduce steps, profile points or path length.');
+ return {...f,shape:'sweep',path,...(curve?{curve}:{}),...(steps!==undefined?{steps}:{}),...(closed!==undefined?{closed}:{}),...shape,
+  ...(twist!==undefined?{twist}:{}),...(taper?{taper}:{}),...(caps!==undefined?{caps}:{}),...(up?{up}:{}),...(tolerance!==undefined?{curveTolerance:tolerance}:{})} as Part;
 }
 const positions=(mesh:Mesh):V3[]=>{const a:V3[]=[];for(let i=0;i<mesh.positions.length;i+=3)a.push([mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]]);return a};
 const detUV=([a,b,c]:readonly V2[]) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -150,12 +189,13 @@ export function tangentData(pos:number[],uv:number[],norm:number[],idx:number[])
 }
 function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{index:number;style:Mat},kernel?:SolidKernel):Mesh{
  const vertex=new Map<string,number>(),pos:number[]=[],norm:number[]=[],idx:number[]=[],uv:number[]=[];
- let faces,topology:FaceTopology|undefined,frames:ChartFrame[]|undefined;
+ let faces,topology:FaceTopology|undefined,frames:ChartFrame[]|undefined,native:SweepMesh|undefined;
  try{
   if(supportsFaceTopology(p)){
    const q=buildEditable(p);topology=q.topology;frames=q.frames;
    faces=p.shape==='box'&&!p.faceOps?.length?triangles(p,kernel):q.triangles;
-  }else faces=triangles(p,kernel);
+  }else if(p.shape==='sweep'){native=sweepMesh(p);faces=native.faces;}
+  else faces=triangles(p,kernel);
  }catch(e){
   const field=e instanceof GeometryError?e.field:'outline',message=e instanceof Error?e.message:'Invalid geometry.';
   return error(e instanceof GeometryError&&e.code?e.code:field==='bevel'?'BEVEL':'GEOMETRY',path+'.'+field,
@@ -221,7 +261,13 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
      const value=(i:number)=>style.uvTile!==undefined?q[i]/style.uvTile:(q[i]-bnd!.min[i])/(bnd!.size[i]||1);
      return [mode==='auto'&&nn[dominant]<0?1-value(u):value(u),1-value(vv)];
    };
-   const uvFace=opts||hasMap(style)?vs.map(tex):undefined;
+   // Sweeps carry their own UVs: around the profile and along the path, in meters.
+   const sweepUV=():V2[]=>{
+     const w=native!.uv[f],order=[w[0],w[flip?2:1],w[flip?1:2]],tile=style.uvTile;
+     if(native!.cap[f])return order.map(([x,y]):V2=>tile!==undefined?[x/tile,y/tile]:[(x-native!.profileMin[0])/(native!.profileSize[0]||1),1-(y-native!.profileMin[1])/(native!.profileSize[1]||1)]);
+     const k=tile??native!.perimeter;return order.map(([u,v]):V2=>[u/k,v/k]);
+   };
+   const uvFace=opts||hasMap(style)?(native&&mode==='auto'?sweepUV():vs.map(tex)):undefined;
    const seam=spin&&uvFace&&Math.max(...uvFace.map(q=>q[0]))-Math.min(...uvFace.map(q=>q[0]))>.5;
    const xy=uvFace?.map(raw=>uvTransform([(raw[0]+(seam&&raw[0]<.5?1:0))*rep[0],raw[1]*rep[1]]));
    const hand=style.normal!==undefined&&xy?Math.sign(detUV(xy)):null;
@@ -236,7 +282,7 @@ function makeMesh(p:Part,path:string,sign:V3,material:(k:string,p:string)=>{inde
    }
  }
  const first=paint[0].index,many=paint.some(a=>a.index!==first);
- return {name:p.id,...(topology?{topology}:{}),...(topology?.surface?{surface:topology.surface}:{}),positions:new Float32Array(pos),normals:new Float32Array(norm),...(p.shade==='smooth'?{smooth:true}:{}),...(uv.length?{uvs:new Float32Array(uv)}:{}),...(tanIndices.length?{tangents:tangentData(pos,uv,norm,tanIndices)}:{}),indices:vertex.size>65535?new Uint32Array(idx):new Uint16Array(idx),material:first,...(many?{triangleMaterials:Uint16Array.from(paint.map(a=>a.index))}:{})};
+ return {name:p.id,...(topology?{topology}:{}),...(topology?.surface?{surface:topology.surface}:native?.open?{surface:'open' as const}:{}),positions:new Float32Array(pos),normals:new Float32Array(norm),...(p.shade==='smooth'?{smooth:true}:{}),...(uv.length?{uvs:new Float32Array(uv)}:{}),...(tanIndices.length?{tangents:tangentData(pos,uv,norm,tanIndices)}:{}),indices:vertex.size>65535?new Uint32Array(idx):new Uint16Array(idx),material:first,...(many?{triangleMaterials:Uint16Array.from(paint.map(a=>a.index))}:{})};
 }
 export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
  const r=obj(input,'$');keys(r,['name','palette','parts','ground','budget','components','images','clips','rigs','lights','knobs'],'$');
@@ -310,6 +356,15 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    return {index,style};
  };
  const bindings:Binding[]=[];
+ // Operators expand while walking. Generated nodes carry exact rotations here instead of Euler degrees.
+ const presetRotation=new WeakMap<object,Q>(),operatorReports:OperatorReport[]=[],operatorWarnings=new Map<string,Diagnostic>(),attachRecords:AttachRecord[]=[],instanceSigns=new Map<string,V3>();
+ let opContext:OperatorContext|undefined;
+ const operators=()=>opContext??=({fail:error,kernel,components:components as Record<string,unknown>,shapeKeys:table,
+  frames:indexFrames(r.parts,components as Record<string,unknown>),
+  parse:(raw,path,id)=>{
+   if(typeof raw.shape!=='string'||!Object.hasOwn(table,raw.shape))error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh.');
+   return shape(raw,path,id,txt(raw.material,path+'.material'));
+  }});
  let count=0, shift:V3=zero;
  const root=(p:V3)=>plus(p,shift);
  const unitSign:V3=[1,1,1];
@@ -321,9 +376,17 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    const x=obj(value,path),base=txt(x.id,path+'.id'),id=prefix+base+suffix;
    if(base.includes('~'))error('ID',path+'.id','The tilde is reserved for generated mirror IDs.');
    if(depth>12)error('LIMIT',path,'Use at most 12 nested group levels per asset.');
+   if(x.attach!==undefined){
+     // The attach node becomes its placed item: same id, transform from the surface.
+     keys(x,['id','attach'],path);
+     const a=attach(x.attach,path+'.attach',x,stack,operators());
+     presetRotation.set(a.placed.node,a.placed.rotation);
+     attachRecords.push({...a,id,stem:prefix+base,suffix,target:prefix+a.to+suffix,fallback:prefix+a.to,path});
+     return walk(a.placed.node,path+'.attach.item',parent,depth,sign,suffix,prefix,stack);
+   }
    reserve(id,path);
-   const det=sign[0]*sign[1]*sign[2],angles=x.rotate===undefined?zero:vec(x.rotate,path+'.rotate');
-   const n:Node={name:id,translation:mul(x.at===undefined?zero:vec(x.at,path+'.at'),sign),rotation:quat([angles[0]*det*sign[0],angles[1]*det*sign[1],angles[2]*det*sign[2]]),scale:x.scale===undefined?[1,1,1]:vec(x.scale,path+'.scale',.001,100),children:[]};
+   const det=sign[0]*sign[1]*sign[2],preset=presetRotation.get(x),angles=x.rotate===undefined?zero:vec(x.rotate,path+'.rotate');
+   const n:Node={name:id,translation:mul(x.at===undefined?zero:vec(x.at,path+'.at'),sign),rotation:preset?mirrorRotation(preset,sign):quat([angles[0]*det*sign[0],angles[1]*det*sign[1],angles[2]*det*sign[2]]),scale:x.scale===undefined?[1,1,1]:vec(x.scale,path+'.scale',.001,100),children:[]};
    const world=(v:V3)=>parent(plus(n.translation,rotate(mul(v,n.scale),n.rotation)));
    const nodeId=nodes.push(n)-1,common=['id','at','rotate','scale'];
    if(x.use!==undefined){
@@ -342,6 +405,22 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
        n.children.push(nodes.push(branch)-1);
        branch.children=append(v=>world(plus(v,offset)),childPrefix+j+'/');
      }
+     return nodeId;
+   }
+   const op=operatorOf(x);
+   if(op==='scatter'||op==='fracture'){
+     keys(x,[...common,op],path);
+     const where=path+'.'+op,warn=(d:Omit<Diagnostic,'severity'>)=>{if(!operatorWarnings.has(d.code+d.path))operatorWarnings.set(d.code+d.path,{...d,severity:'warning'});};
+     let placed;
+     if(op==='scatter'){
+      const s=scatter(x.scatter,where,x,stack,operators());
+      operatorReports.push({...s.report,id});if(s.warning)warn(s.warning);placed=s.copies;
+     }else{
+      const s=fracture(x.fracture,where,x,operators());
+      operatorReports.push({...s.report,id,pieces:s.report.pieces.map(q=>({...q,id:prefix+q.id+suffix}))});placed=[...s.pieces,...s.colliders.map(node=>({node,rotation:[0,0,0,1] as Q}))];
+     }
+     n.extras={meshmint:{operator:op}};
+     n.children=placed.map(c=>{presetRotation.set(c.node,c.rotation);return walk(c.node,where+(op==='scatter'?'.item':c.node.collider?'':'.source'),world,depth+1,sign,suffix,prefix,stack);});
      return nodeId;
    }
    if(x.socket!==undefined){
@@ -388,7 +467,7 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
      }
      return nodeId;
    }
-   const kind=typeof x.shape==='string'&&Object.hasOwn(table,x.shape)?x.shape:error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, solid, or mesh.');
+   const kind=typeof x.shape==='string'&&Object.hasOwn(table,x.shape)?x.shape:error('SHAPE',path+'.shape','Choose box, cylinder, sphere, extrude, lathe, tube, sweep, solid, or mesh; or make a group, use, socket, collider, scatter, fracture or attach node.');
    keys(x,[...common,'shape','material','shade','crease','uv','skin','surfaces',...table[kind]],path);
    const shade=x.shade===undefined||x.shade==='flat'?'flat':x.shade==='smooth'?'smooth':error('SHADE',path+'.shade','Choose flat or smooth.');
    if(x.crease!==undefined&&shade!=='smooth')error('SHADE',path+'.crease','Set shade to smooth before choosing a crease angle.');
@@ -401,12 +480,13 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    let mesh=meshKeys.get(key);if(mesh===undefined){mesh=meshes.length;meshKeys.set(key,mesh);meshes.push(makeMesh(p,path,sign,material,kernel))}
    n.mesh=mesh;count+=meshes[mesh].indices.length/3;
    if(count>200000)error('LIMIT',path,'More than 200,000 expanded triangles. Reduce sides or split the asset.');
-   const instance={id,mesh,world};instances.push(instance);
+   const instance={id,mesh,world};instances.push(instance);if(sign.some(v=>v<0))instanceSigns.set(id,sign);
    if(x.skin!==undefined)bindings.push({node:nodeId,instance,value:x.skin,path:path+'.skin',...(p.shape==='mesh'&&!p.faceOps?.length?{authoredVertices:p.vertices}:{})});
    return nodeId;
  };
  arr(r.parts,'$.parts',1,1024).forEach((p,i)=>roots.push(walk(p,'$.parts.'+i,root,0)));
  if(!meshes.length)error('GEOMETRY','$.parts','An asset must contain at least one visible mesh.');
+ if(attachRecords.length){const m=measureAttach(attachRecords,meshes,instances,id=>instanceSigns.get(id)??unitSign);operatorReports.push(...m.reports);for(const w of m.warnings)if(!operatorWarnings.has(w.code+w.path))operatorWarnings.set(w.code+w.path,w);}
  const local=meshes.map(positions);
  const partBounds=()=>instances.map(o=>({id:o.id,triangles:meshes[o.mesh].indices.length/3,bounds:bounds(local[o.mesh].map(o.world)),...(meshes[o.mesh].topology?{topology:meshes[o.mesh].topology}:{})}));
  const union=(p:ReturnType<typeof partBounds>)=>bounds(p.flatMap(v=>[v.bounds.min,v.bounds.max]));
@@ -430,6 +510,7 @@ export function compile(input:Recipe,kernel?:SolidKernel):Compiled{
    return {id:v.id,size:v.size,corners,bounds:bounds(corners)};
  })};
  const openParts=instances.filter(o=>meshes[o.mesh].surface).length;if(openParts)report.openParts=openParts;
+ if(operatorReports.length){report.operators=operatorReports;report.diagnostics.push(...operatorWarnings.values());}
  const sceneLights=lights.map(l=>({...l,at:plus(l.at,shift)}));
  if(sceneLights.length)report.lights=sceneLights;
  return {recipe:input,nodes,roots,meshes,materials:finalMaterials,images:finalImages,

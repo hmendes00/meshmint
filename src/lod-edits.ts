@@ -5,7 +5,7 @@ import type {Recipe} from './types.js';
 export type LODEdits={
  /** Part or group IDs to remove; `*` matches any run of characters. Sockets and colliders cannot be dropped. */
  drop?:readonly string[];
- /** Cap on radial `sides` for cylinder, sphere, lathe and tube parts (sphere `rings` scale with it). */
+ /** Cap on radial `sides` for cylinder, sphere, lathe, tube and round sweep parts (sphere `rings` scale with it), including scatter and attach items and fracture sources. */
  sides?:number;
  /** false removes `bevel` from boxes and extrusions. */
  bevel?:false;
@@ -33,13 +33,19 @@ export function applyLODEdits(recipe:Recipe,edits:LODEdits,path:string){
    dropped.push(p.id!);return [];
   }
   const q:Part={...p};
-  if(edits.sides!==undefined&&radial.has(q.shape as string)){
-   const sides=(q.sides as number|undefined)??12;
-   if(sides>edits.sides){
-    q.sides=edits.sides;
-    if(q.shape==='sphere')q.rings=Math.max(2,Math.round(((q.rings as number|undefined)??8)*edits.sides/sides));
-    resided.push(q.id??'?');
-   }
+  const reside=(x:Part,id:string)=>{
+   if(edits.sides===undefined||!(radial.has(x.shape as string)||x.shape==='sweep'&&x.radius!==undefined))return x;
+   const sides=(x.sides as number|undefined)??12;
+   if(sides<=edits.sides)return x;
+   const y:Part={...x,sides:edits.sides};
+   if(x.shape==='sphere')y.rings=Math.max(2,Math.round(((x.rings as number|undefined)??8)*edits.sides/sides));
+   resided.push(id);return y;
+  };
+  Object.assign(q,reside(q,q.id??'?'));
+  // Operator items are parts too: cap them the same way.
+  for(const [op,key] of [['scatter','item'],['attach','item'],['fracture','source']] as const){
+   const o=q[op] as Record<string,unknown>|undefined,x=o?.[key] as Part|undefined;
+   if(x&&typeof x==='object'&&typeof x.shape==='string'){const y=reside(x,(q.id??'?')+'.'+key);if(y!==x)q[op]={...o,[key]:y};}
   }
   if(edits.bevel===false&&q.bevel!==undefined&&(q.shape==='box'||q.shape==='extrude')){delete q.bevel;unbeveled.push(q.id??'?');}
   if(q.parts){
