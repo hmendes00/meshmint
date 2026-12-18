@@ -1,0 +1,35 @@
+# Tag and publish a GitHub release whenever package.json carries a version that has no tag yet.
+# Release notes are that version's section of MIGRATION.md. npm publishing stays manual.
+name: GitHub release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the tag and release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          awk -v h="## $version" '$0==h{on=1;next} on&&/^## /{exit} on' MIGRATION.md > notes.md
+          {
+            echo "Install: \`npm install meshmint@$version\` or \`npx meshmint\`. MCP server: \`npx -y meshmint mcp\`."
+            echo
+            cat notes.md
+          } > release-notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "MeshMint $version" --notes-file release-notes.md
