@@ -4,7 +4,7 @@ One entry per release: changed report fields, error codes, CLI exit codes and
 output bytes. Additive fields are listed so that consumers who compare whole
 reports know what to expect.
 
-## Unreleased
+## 0.89.0
 
 Composable operators, stage 1: `sweep`, `scatter`, `fracture` and `attach`. See examples/OPERATORS.md.
 
